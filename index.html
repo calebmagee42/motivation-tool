@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Organization motivation tool</title>
+<meta name="theme-color" content="#ffc700">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Motivation">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hud">
+  <div class="wrap">
+    <div class="top"><h1>Organization motivation tool</h1><a href="#account" class="acct-link" id="acctLink">Sign in</a></div>
+    <div class="card">
+      <div class="lvl" id="lvlBox"><div><small>Level</small><b id="lvl">1</b></div></div>
+      <div>
+        <div class="xprow"><span>XP</span><span id="xpt">0 / 100</span></div>
+        <div class="xp" aria-hidden="true"><i id="xpb"></i></div>
+        <div class="row">
+          <div class="stat"><b id="streak">0</b><span>day streak</span></div>
+          <div class="stat"><b id="pts">0</b><span>total XP</span></div>
+          <div class="stat"><b id="today">0</b><span>done today</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="tabs" role="group" aria-label="Which list">
+    <button id="tMine" aria-pressed="true">My tasks</button>
+    <button id="tGroup" aria-pressed="false">Group</button>
+  </div>
+
+  <div id="groupBar" class="groupbar" hidden></div>
+  <div id="groupSetup" hidden></div>
+
+  <form id="add">
+    <input id="newTask" placeholder="Add a task…" maxlength="140" autocomplete="off" aria-label="New task">
+    <button>Add</button>
+  </form>
+  <p class="note" id="note"></p>
+  <ul id="list" class="list"></ul>
+
+  <section class="sec">
+    <h2>Last 7 days</h2>
+    <div class="bars" id="chart"></div>
+  </section>
+
+  <section class="sec" id="boardSec" hidden>
+    <h2>Leaderboard</h2>
+    <ul class="list board" id="board"></ul>
+  </section>
+
+  <section class="sec" id="account"></section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo" hidden>Undo</button></div>
+
+<script src="supabase.js"></script>
+<script src="app.js"></script>
+<script src="sync.js"></script>
+</body>
+</html>
