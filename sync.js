@@ -1,8 +1,8 @@
 // Organization motivation tool: sign-in, sync and groups through Supabase.
 // Uses its own Supabase project. Tables are set up by supabase-setup.sql.
 'use strict';
-const SB_URL = 'https://bpobcolqbylzzksktktk.supabase.co';
-const SB_KEY = 'sb_publishable_cayWOjt6yKb7M8opwwYYtQ_weQIE1JA';
+const SB_URL = 'https://vzcwnenzftljxqpmadmb.supabase.co';
+const SB_KEY = 'sb_publishable_Kuqt9xWanthSAQEeAgzbWA_JooVhV1M';
 
 window.Sync = (() => {
   let client = null;
