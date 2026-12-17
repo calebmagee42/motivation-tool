@@ -178,7 +178,7 @@ function renderAccount() {
       <div class="btns"><button class="btn ghost" id="signOut">Sign out</button></div></div>`;
   } else {
     el.innerHTML = `<div class="acct"><h2>Account</h2>
-      <p class="status">Same account as The Deck. Sign in to sync between devices and play with a group.</p>
+      <p class="status">Sign in to sync between devices and play with a group.</p>
       <form id="authForm"><input id="email" type="email" placeholder="Email" autocomplete="email" required>
       <input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6">
       <div class="btns" style="flex-basis:100%"><button data-k="in">Sign in</button><button class="btn ghost" data-k="up">Create account</button><button class="btn ghost" data-k="link">Email me a link</button></div></form>

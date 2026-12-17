@@ -1,5 +1,5 @@
 // Organization motivation tool: sign-in, sync and groups through Supabase.
-// Uses the same Supabase project (and the same accounts) as The Deck. Tables are set up by supabase-setup.sql.
+// Uses its own Supabase project. Tables are set up by supabase-setup.sql.
 'use strict';
 const SB_URL = 'https://bpobcolqbylzzksktktk.supabase.co';
 const SB_KEY = 'sb_publishable_cayWOjt6yKb7M8opwwYYtQ_weQIE1JA';

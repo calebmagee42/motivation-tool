@@ -1,5 +1,5 @@
 // Caches the app so it works offline. Bump VERSION when files change.
-const VERSION = 'omt-v1';
+const VERSION = 'omt-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'supabase.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

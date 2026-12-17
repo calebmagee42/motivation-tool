@@ -1,6 +1,6 @@
--- Organization motivation tool: tables for The Deck's Supabase project.
+-- Organization motivation tool: tables and rules for its Supabase project.
 -- Run once in Supabase: SQL Editor > New query > paste this file > Run.
--- Every table starts with omt_ so nothing here touches The Deck's own tables.
+-- Tables start with omt_ (short for organization motivation tool).
 
 -- Your own tasks and XP log: one row per user, only that user can read or change it.
 create table if not exists public.omt_user_data (

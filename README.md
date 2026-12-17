@@ -7,7 +7,7 @@ A minimal, game-like to-do app you can save to your phone's home screen. (The na
 - A chart shows the XP you earned over the last 7 days.
 - Make a group, share its 6-character code, and work through a shared list together. Whoever checks a group task off gets the XP, and a leaderboard ranks everyone.
 
-Your own tasks are saved on your device and work offline. Sign in (same account as The Deck) to sync them between devices and to play with a group.
+Your own tasks are saved on your device and work offline. Sign in to sync them between devices and to play with a group.
 
 ## Files
 - `index.html`, `style.css`, `app.js`: the app
@@ -17,6 +17,6 @@ Your own tasks are saved on your device and work offline. Sign in (same account 
 - `sw.js`, `manifest.json`, `icon-*.png`: let it work offline and install to the home screen
 
 ## Setup
-1. In Supabase (The Deck's project), open SQL Editor, paste `supabase-setup.sql` and run it.
+1. In the app's Supabase project, open SQL Editor, paste `supabase-setup.sql` and run it.
 2. In Supabase, go to Authentication > URL Configuration and add this site's address to Redirect URLs, so sign-in links come back here.
 3. On GitHub: Settings > Pages > Deploy from a branch > `main` / root.
