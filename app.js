@@ -61,8 +61,11 @@ let db = load();
 function saveLocal() { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) {} }
 function save() { saveLocal(); if (window.Sync) Sync.changed(); }
 
-let ui = { view: 'today', scale: 'day', prog: 'skyline' };
+let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits' };
 try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_STORE) || '{}') }; } catch (e) {}
+// older saved views map onto the new menu: Habits, Goals and Categories now live under Plan
+if (['habits', 'goals', 'cats'].includes(ui.view)) { ui.plan = ui.view; ui.view = 'plan'; }
+if (!['home', 'today', 'plan', 'progress'].includes(ui.view)) ui.view = 'home';
 const saveUi = () => { try { localStorage.setItem(UI_STORE, JSON.stringify(ui)); } catch (e) {} };
 
 const liveCats = () => db.cats.filter(c => !c.del);
@@ -338,31 +341,103 @@ function applyClarity() {
   document.documentElement.style.setProperty('--fog', c === null ? 0.5 : (1 - c / 100).toFixed(2));
 }
 const bez = (t, p) => { const u = 1 - t; return [u * u * u * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t * t * t * p[3][0], u * u * u * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t * t * t * p[3][1]]; };
-function renderWalk(t) {
-  const P = [[20, 300], [150, 262], [230, 196], [356, 150]], here = 0.42, frac = (t.pts % PER_LEVEL) / PER_LEVEL;
-  const pos = L => here + (L - (t.lvl + frac)) * 0.17;
-  const pt = tt => bez(tt, P);
-  let walked = 'M' + pt(0).join(' '), ahead = 'M' + pt(here).join(' ');
-  for (let i = 1; i <= 30; i++) { const tt = i / 30 * here; walked += ' L' + pt(tt).map(n => n.toFixed(1)).join(' '); }
-  for (let i = 1; i <= 30; i++) { const tt = here + i / 30 * (1 - here); ahead += ' L' + pt(tt).map(n => n.toFixed(1)).join(' '); }
-  let marks = '', label = '';
+// A journey is a path across the dunes with landmarks on it and a walker at your position.
+// The Long Walk is your overall level; every goal has its own journey to a finish monument.
+const PATH = [[20, 300], [150, 262], [230, 196], [356, 150]];
+const pathPt = tt => bez(tt, PATH);
+function pathD(a, b) {
+  let d = 'M' + pathPt(a).map(n => n.toFixed(1)).join(' ');
+  for (let i = 1; i <= 36; i++) d += ' L' + pathPt(a + (b - a) * i / 36).map(n => n.toFixed(1)).join(' ');
+  return d;
+}
+function lifeJourney(t) {
+  const here = 0.42, frac = (t.pts % PER_LEVEL) / PER_LEVEL, marks = [];
   for (let L = Math.max(1, t.lvl - 3); L <= t.lvl + 4; L++) {
-    const tt = pos(L); if (tt < 0.03 || tt > 0.97) continue;
-    const [x, y] = pt(tt), sc = 1.15 - tt * 0.85, w = 9 * sc, h = 30 * sc, past = L <= t.lvl;
-    marks += `<rect x="${(x - w / 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${past ? '#5E2209' : '#A64418'}"/>`;
-    if (past) marks += `<rect class="glow" x="${(x - w / 2).toFixed(1)}" y="${(y - h - 3 * sc).toFixed(1)}" width="${w.toFixed(1)}" height="${(3 * sc).toFixed(1)}" fill="#F7C873"/>`;
-    if (L === t.lvl + 1) label = `<text paint-order="stroke" stroke="#F2A866" stroke-width="4" stroke-linejoin="round" x="${x.toFixed(1)}" y="${(y - h - 8).toFixed(1)}" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="600" font-size="11" letter-spacing=".08em" fill="#2A0F05">LV ${L} · ${esc(landmark(L).toUpperCase())}</text>`;
+    const tt = here + (L - (t.lvl + frac)) * 0.17;
+    if (tt >= 0.03 && tt <= 0.97) marks.push({ t: tt, past: L <= t.lvl, label: L === t.lvl + 1 ? `LV ${L} · ${landmark(L).toUpperCase()}` : '', next: L === t.lvl + 1 });
   }
-  const [fx, fy] = pt(here);
-  $('skyline').innerHTML = `<path d="M0 214 Q 120 192 230 200 T 400 190 L400 300 L0 300 Z" fill="#B9531F"/>
-    <path d="M0 252 Q 150 228 260 244 T 400 236 L400 300 L0 300 Z" fill="#8C3510"/>
+  return { key: 'life', tTo: here, marks, finish: null };
+}
+function goalMarks(g) {
+  const { tgt } = goalProgress(g);
+  if (g.type === 'steps') return (g.steps || []).slice(0, -1).map((st, i, a) => ({ f: (i + 1) / (a.length + 1), done: st.done, name: st.name }));
+  if (g.type === 'streak') return [7, 30, 50, 100, 200, 365].filter(n => n < tgt).map(n => ({ f: n / tgt, n, name: `${n} in a row` }));
+  return [0.25, 0.5, 0.75].map(f => ({ f, n: Math.round(tgt * f), name: `${Math.round(tgt * f)}${g.unit ? ' ' + g.unit : ''}` }));
+}
+function goalJourney(g) {
+  const { cur, tgt } = goalProgress(g), p = reached(g) ? 1 : Math.min(1, cur / tgt), t0 = 0.06, t1 = 0.9;
+  const ms = goalMarks(g);
+  const nextIdx = ms.findIndex(m => g.type === 'steps' ? !m.done : m.f > p);
+  const marks = ms.map((m, i) => ({ t: t0 + (t1 - t0) * m.f, past: g.type === 'steps' ? m.done : m.f <= p, label: i === nextIdx && !reached(g) ? m.name.toUpperCase().slice(0, 28) : '', next: i === nextIdx && !reached(g) }));
+  let tTo = t0 + (t1 - t0) * p;
+  if (!reached(g) && marks.some(m => Math.abs(m.t - tTo) < 0.02)) tTo += 0.025;   // stand just past a landmark, not on it
+  return { key: 'g:' + g.id, tTo, marks, finish: { t: t1 + 0.02, lit: reached(g), label: g.name.toUpperCase().slice(0, 26), next: nextIdx === -1 && !reached(g) } };
+}
+let walkAnim = { key: null, t: null, raf: 0 };
+function walkerSvg() {
+  return `<g class="walker"><g class="bob"><circle cx="0" cy="-21" r="3.4"/><path d="M-2.6 -17h5.2l1.4 11h-8z"/>
+    <line class="leg l1" x1="-1.2" y1="-6.5" x2="-1.2" y2="3" stroke="#1A0904" stroke-width="2.2" stroke-linecap="round"/>
+    <line class="leg l2" x1="1.2" y1="-6.5" x2="1.2" y2="3" stroke="#1A0904" stroke-width="2.2" stroke-linecap="round"/>
+    <line class="arm a1" x1="-2.4" y1="-15" x2="-3.6" y2="-8" stroke="#1A0904" stroke-width="1.6" stroke-linecap="round"/>
+    <line class="arm a2" x1="2.4" y1="-15" x2="3.6" y2="-8" stroke="#1A0904" stroke-width="1.6" stroke-linecap="round"/></g></g>`;
+}
+function renderJourney(cfg) {
+  const sc = tt => 1.15 - tt * 0.85;
+  let marks = '', label = '';
+  for (const m of cfg.marks) {
+    const [x, y] = pathPt(m.t), k = sc(m.t), w = 9 * k, h = 30 * k;
+    marks += `<rect x="${(x - w / 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${m.past ? '#5E2209' : '#A64418'}"/>`;
+    if (m.past) marks += `<rect class="lit" x="${(x - w / 2).toFixed(1)}" y="${(y - h - 3 * k).toFixed(1)}" width="${w.toFixed(1)}" height="${(3 * k).toFixed(1)}" fill="#F7C873"/>`;
+    if (m.next) marks += `<circle class="beacon" cx="${x.toFixed(1)}" cy="${(y - h - 2).toFixed(1)}" r="4" fill="none" stroke="#FFE6A8" stroke-width="1.5"/><circle class="glow" cx="${x.toFixed(1)}" cy="${(y - h - 2).toFixed(1)}" r="2.6" fill="#FFE6A8"/>`;
+    if (m.label) label = `<text paint-order="stroke" stroke="#F2A866" stroke-width="4" stroke-linejoin="round" x="${x.toFixed(1)}" y="${(y - h - 12).toFixed(1)}" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="600" font-size="11" letter-spacing=".08em" fill="#2A0F05">${esc(m.label)}</text>`;
+  }
+  let fin = '';
+  if (cfg.finish) {
+    const [x, y] = pathPt(cfg.finish.t);
+    fin = `<path d="M${x - 10} ${y} L${x - 4} ${y - 48} L${x} ${y - 66} L${x + 4} ${y - 48} L${x + 10} ${y} Z" fill="${cfg.finish.lit ? '#5E2209' : '#A64418'}"/>
+      <circle class="${cfg.finish.lit ? 'glow' : 'beacon'}" cx="${x}" cy="${y - 68}" r="${cfg.finish.lit ? 9 : 4}" fill="${cfg.finish.lit ? '#FFE6A8' : 'none'}" stroke="#FFE6A8" stroke-width="1.5" opacity="${cfg.finish.lit ? .9 : 1}"/>
+      ${cfg.finish.lit ? `<circle class="glow" cx="${x}" cy="${y - 68}" r="26" fill="#F7C873" opacity=".3"/>` : ''}
+      <text paint-order="stroke" stroke="#F2A866" stroke-width="4" stroke-linejoin="round" x="${Math.min(x, 360)}" y="${y - 80}" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="600" font-size="11" letter-spacing=".08em" fill="#2A0F05">${cfg.finish.lit ? 'REACHED · ' : ''}${esc(cfg.finish.label)}</text>`;
+  }
+  let sand = '';
+  for (let i = 0; i < 9; i++) sand += `<circle class="sand" cx="${410 + i * 7}" cy="${(170 + (i * 37) % 120).toFixed(0)}" r="${(0.8 + (i % 3) * 0.5).toFixed(1)}" fill="#FFE6C8" style="animation-delay:${(-i * 1.37).toFixed(2)}s;animation-duration:${(6 + (i % 4) * 1.6).toFixed(1)}s"/>`;
+  $('skyline').innerHTML = `<g class="dune d1"><path d="M-20 214 Q 120 192 230 200 T 420 190 L420 300 L-20 300 Z" fill="#B9531F"/></g>
+    <g class="dune d2"><path d="M-20 252 Q 150 228 260 244 T 420 236 L420 300 L-20 300 Z" fill="#8C3510"/></g>
     <path d="M0 284 Q 120 268 230 280 T 400 272 L400 300 L0 300 Z" fill="#5E2209"/>
-    <path d="M352 150 L358 96 L361 74 L364 96 L370 150 Z" fill="#B9531F" opacity=".8"/>
-    <path d="${walked}" fill="none" stroke="#F7C873" stroke-width="2.5"/>
-    <path d="${ahead}" fill="none" stroke="#FFD9B5" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="2 6"/>
-    ${marks}${label}
-    <g class="walker" fill="#1A0904" transform="translate(${fx.toFixed(1)} ${(fy - 22).toFixed(1)})"><circle cx="0" cy="0" r="3.4"/><path d="M-2.4 4.4h4.8l1 10h-2l-.8 8h-1.2l-.8-8h-2z"/></g>`;
+    ${cfg.finish ? '' : '<path d="M352 150 L358 96 L361 74 L364 96 L370 150 Z" fill="#B9531F" opacity=".8"/>'}
+    <path class="ahead" d="${pathD(cfg.tTo, 1)}" fill="none" stroke="#FFD9B5" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="2 6"/>
+    <path class="walked" d="${pathD(0, cfg.tTo)}" fill="none" stroke="#F7C873" stroke-width="2.5" stroke-linecap="round"/>
+    ${marks}${fin}${label}${walkerSvg()}${sand}`;
   $('catChips').innerHTML = '';
+  placeWalker(cfg);
+}
+// walk the figure from where it was to where it is now, drawing the path behind it
+function placeWalker(cfg) {
+  const svg = $('skyline'), w = svg.querySelector('.walker'), walked = svg.querySelector('.walked'), ahead = svg.querySelector('.ahead');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let from = walkAnim.key === cfg.key && walkAnim.t !== null ? walkAnim.t : Math.max(0.01, cfg.tTo - 0.16);
+  if (still || Math.abs(from - cfg.tTo) < 0.002) from = cfg.tTo;
+  cancelAnimationFrame(walkAnim.raf);
+  walkAnim.key = cfg.key;
+  const set = tt => {
+    const [x, y] = pathPt(tt), k = 1.15 - tt * 0.85;
+    w.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(k * 1.05).toFixed(3)})`);
+    walked.setAttribute('d', pathD(0, tt)); ahead.setAttribute('d', pathD(tt, 1));
+    walkAnim.t = tt;
+  };
+  if (from === cfg.tTo) { set(cfg.tTo); w.classList.remove('moving'); return; }
+  const dur = 900 + Math.abs(cfg.tTo - from) * 5000, t0 = performance.now();
+  w.classList.add('moving');
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 2.2);
+    set(from + (cfg.tTo - from) * e);
+    if (p < 1) walkAnim.raf = requestAnimationFrame(step); else w.classList.remove('moving');
+  };
+  set(from); walkAnim.raf = requestAnimationFrame(step);
+}
+function selectedJourney() {
+  const g = ui.journey && ui.journey !== 'life' ? liveGoals().find(x => x.id === ui.journey) : null;
+  return g || null;
 }
 
 // ---- header ----
@@ -370,14 +445,23 @@ function renderStats() {
   const t = totals(), xp = t.pts % PER_LEVEL, st = dayStreak();
   const walk = ui.view === 'progress' && ui.prog === 'journey';
   document.body.classList.toggle('walking', walk);
-  $('lvlLabel').textContent = walk ? 'THE LONG WALK' : 'LEVEL';
-  $('lvl').textContent = walk ? `Day ${walkDay()}` : pad2(t.lvl);
-  $('xpLine').innerHTML = walk
-    ? `<span>${t.pts} XP walked</span><span>${PER_LEVEL - xp} XP to ${esc(landmark(t.lvl + 1))}</span>`
-    : `<span>${xp} / ${PER_LEVEL} XP</span><span>${st ? plural(st, 'day') + ' in a row' : 'Start a streak today'}</span>`;
+  const jg = walk ? selectedJourney() : null;
+  if (jg) {
+    const gp = goalProgress(jg), pc = reached(jg) ? 100 : Math.min(100, Math.round(gp.cur / gp.tgt * 100));
+    $('lvlLabel').textContent = `JOURNEY · ${cat(jg.cat).name.toUpperCase()}`;
+    $('lvl').textContent = `${pc}%`;
+    $('xpLine').innerHTML = `<span>${esc(jg.name)}</span><span>${reached(jg) ? 'Reached' : esc(jg.type === 'streak' ? `${gp.cur} of ${gp.tgt} in a row` : timeLeft(jg))}</span>`;
+  } else {
+    $('lvlLabel').textContent = walk ? 'THE LONG WALK' : 'LEVEL';
+    $('lvl').textContent = walk ? `Day ${walkDay()}` : pad2(t.lvl);
+    $('xpLine').innerHTML = walk
+      ? `<span>${t.pts} XP walked</span><span>${PER_LEVEL - xp} XP to ${esc(landmark(t.lvl + 1))}</span>`
+      : `<span>${xp} / ${PER_LEVEL} XP</span><span>${st ? plural(st, 'day') + ' in a row' : 'Start a streak today'}</span>`;
+  }
   const d = new Date();
   $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase() + (walk ? ` · LEVEL ${t.lvl}` : '');
-  if (walk) renderWalk(t); else renderSkyline(t);
+  if (walk) { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); }
+  else { walkAnim.key = null; renderSkyline(t); }
   applyClarity();
   return t;
 }
@@ -438,7 +522,6 @@ function grouped(items, rowFn) {
 // ---- views ----
 function viewToday() {
   const scale = ui.scale;
-  const tabs = ['day', 'week', 'month'].map(s => `<button role="tab" aria-selected="${s === scale}" data-a="scale" data-s="${s}">${s.toUpperCase()}</button>`).join('');
   let body = '', summary = '';
   const all = liveHabits(), tasks = liveTasks();
   if (scale === 'day') {
@@ -480,7 +563,7 @@ function viewToday() {
     summary = `${e.toLocaleDateString(undefined, { month: 'long' })} · day ${now().getDate()} of ${e.getDate()}`;
     body = items.length ? grouped(items, row) : emptyState('No habits yet.');
   }
-  return `<div class="viewhead"><div role="tablist" aria-label="Timescale" class="scale">${tabs}</div><span class="count">${esc(summary)}</span></div>${body}`;
+  return `${summary ? `<p class="count">${esc(summary)}</p>` : ''}${body}`;
 }
 function emptyState(msg) {
   return `<div class="empty"><p>${esc(msg || 'Nothing due today.')}</p><button class="btn solid" data-a="new">Add a habit</button></div>`;
@@ -515,7 +598,7 @@ function goalCard(g) {
 }
 function viewGoals() {
   const act = liveGoals().filter(g => !reached(g)), done = liveGoals().filter(reached);
-  return `<div class="viewhead"><h2>Goals</h2><span class="count">${act.length ? act.length + ' active' : ''}</span></div>
+  return `${act.length ? `<p class="count">${act.length} active</p>` : ''}
     ${act.length ? `<div class="goals">${act.map(goalCard).join('')}</div>` : `<div class="empty"><p>Set something to aim for. Goals can count up from your habits, follow a streak, or be a list of steps.</p><button class="btn solid" data-a="newgoal">Add a goal</button></div>`}
     ${done.length ? `<div class="viewhead"><h2>Reached</h2><span class="count">${done.length}</span></div><div class="goals">${done.map(goalCard).join('')}</div>` : ''}`;
 }
@@ -530,10 +613,8 @@ function viewCats(t) {
         <small>${c.xp} XP · ${plural(hs, 'habit')}${gs ? ' · ' + plural(gs, 'goal') : ''} · ${esc(SHAPE_NAMES[c.shape] || 'Tower')}</small></span>
       <span class="tag">Edit</span></button>`;
   }).join('');
-  return `<div class="viewhead"><h2>Categories</h2><span class="count">${t.cats.length} ${t.cats.length === 1 ? 'category' : 'categories'}</span></div>
-    <p class="empty-line">Each category earns its own XP and grows its own monument on your skyline.</p>
-    <div class="catrows">${cards}</div>
-    <button class="btn" data-a="newcat">+ New category</button>`;
+  return `<p class="empty-line">${t.cats.length} ${t.cats.length === 1 ? 'category' : 'categories'}. Each one earns its own XP and grows its own monument on your skyline.</p>
+    <div class="catrows">${cards}</div>`;
 }
 function catSheet(s) {
   const c = s.id ? db.cats.find(x => x.id === s.id) : null, f = s.f;
@@ -556,7 +637,32 @@ function saveCat() {
   else db.cats.push({ id: uid(), name: f.name.trim(), color: f.color, shape: f.shape, at: nowIso() });
   save(); closeSheet(); render(); toast(s.id ? 'Saved.' : `Added ${f.name.trim()}. Its monument is on your skyline.`);
 }
+function journeyPicker(t) {
+  const sel = selectedJourney() ? ui.journey : 'life', xp = t.pts % PER_LEVEL;
+  const row = (id, title, sub, pct, col) => `<button class="jpick${sel === id ? ' on' : ''}" data-a="journey" data-id="${esc(id)}" style="--c:${col}" aria-pressed="${sel === id}">
+    <span class="t"><span class="name">${esc(title)}</span><small>${esc(sub)}</small></span><span class="mbar"><i style="width:${pct}%;background:${col}"></i></span></button>`;
+  const gs = liveGoals().slice().sort((a, b) => reached(a) - reached(b));
+  return `<div class="jpicks">${row('life', 'The Long Walk', `Level ${t.lvl} · ${PER_LEVEL - xp} XP to ${landmark(t.lvl + 1)}`, xp, '#F7C873')}
+    ${gs.map(g => { const p = goalProgress(g); return row(g.id, g.name, reached(g) ? 'Reached' : `${cat(g.cat).name} · ${g.type === 'steps' ? `step ${Math.min(p.cur + 1, p.tgt)} of ${p.tgt}` : `${p.cur} of ${p.tgt}`}`, reached(g) ? 100 : Math.min(100, Math.round(p.cur / p.tgt * 100)), esc(cat(g.cat).color)); }).join('')}
+    ${gs.length ? '' : '<p class="empty-line">Every goal you set gets its own journey here.</p>'}</div>`;
+}
+function goalJourneyPanel(g) {
+  const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), p = pace(g), mo = momentum(g);
+  const ms = goalMarks(g);
+  const stops = [...ms.map(m => ({ name: m.name, done: g.type === 'steps' ? m.done : (reached(g) || cur >= (m.n || 0)) })), { name: g.type === 'steps' ? (g.steps || []).slice(-1)[0]?.name || 'Finish' : 'The finish', done: reached(g), fin: true }];
+  return `<div><div class="lrow"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${g.type === 'count' ? 'COUNT UP' : g.type.toUpperCase()}</span><span class="bignum" style="color:${col}">${cur}<small style="font-size:.6em;color:var(--holo-mute)">/${tgt}</small></span></div>
+      <div class="gname" style="margin:4px 0 8px">${esc(g.name)}</div>
+      <p class="goalstatus">${reached(g) ? 'Reached. The finish is lit.' : `${esc(g.type === 'streak' ? 'Keep the streak going.' : timeLeft(g))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(p.txt)}</span>` : ''}${mo !== null ? ` · habits ${mo}% kept lately` : ''}`}</p></div>
+    <div><span class="lab">LANDMARKS ON THE WAY</span><ol class="stops">${stops.map(st => `<li class="${st.done ? 'done' : ''}${st.fin ? ' fin' : ''}" style="--c:${col}"><i></i>${esc(st.name)}</li>`).join('')}</ol></div>
+    <button class="btn" data-a="goal" data-id="${esc(g.id)}">Open goal</button>`;
+}
 function viewJourney(t) {
+  const g = selectedJourney();
+  const head = `<p class="count">${liveGoals().length + 1} journeys · tap one to walk it</p>`;
+  if (g) return head + journeyPicker(t) + goalJourneyPanel(g);
+  return head + journeyPicker(t) + lifePanel(t);
+}
+function lifePanel(t) {
   const cl = clarity(), xp = t.pts % PER_LEVEL;
   const strip = cl.days.map((d, i) => `<div class="cl${i === 13 ? ' now' : ''}" title="${esc(d.k)}"><i style="height:${d.v === null ? 4 : Math.max(4, Math.round(d.v * 100))}%;opacity:${d.v === null ? .25 : (.45 + .55 * d.v).toFixed(2)}"></i></div>`).join('');
   // year map: 26 weeks back, Monday to Sunday
@@ -574,8 +680,7 @@ function viewJourney(t) {
   const passed = [];
   for (let L = Math.max(2, t.lvl - 2); L <= t.lvl; L++) passed.push(L);
   const msg = cl.pct === null ? 'Add a daily habit and the sky starts to clear as you keep it.' : cl.pct >= 80 ? 'The haze is thin. Keep going and the light stays with you.' : cl.pct >= 50 ? 'Some haze. A few more days kept will clear it.' : 'The haze has rolled in. One habit today starts to clear it.';
-  return `<div class="viewhead"><div class="scale" role="tablist" aria-label="Progress view"><button role="tab" aria-selected="false" data-a="prog" data-s="skyline">SKYLINE</button><button role="tab" aria-selected="true" data-a="prog" data-s="journey">JOURNEY</button></div><span class="count">Level ${t.lvl}</span></div>
-    <div><div class="lrow"><span class="lab">NEXT LANDMARK</span><span class="tag">${PER_LEVEL - xp} XP</span></div>
+  return `<div><div class="lrow"><span class="lab">NEXT LANDMARK</span><span class="tag">${PER_LEVEL - xp} XP</span></div>
       <div class="gname" style="margin:4px 0 8px">Level ${t.lvl + 1} · ${esc(landmark(t.lvl + 1))}</div>
       <div class="bar big"><i style="width:${xp}%;background:#F7C873"></i></div>
       ${passed.length ? `<p class="empty-line" style="margin-top:8px">Behind you: ${passed.map(L => esc(landmark(L))).join(' · ')}</p>` : ''}</div>
@@ -596,7 +701,7 @@ function viewProgress(t) {
   const rows = [];
   for (let i = 6; i >= 0; i--) { const d = addDays(now(), -i); rows.push({ l: d.toLocaleDateString(undefined, { weekday: 'narrow' }), n: doneOn(dstr(d)), now: !i }); }
   const mx = Math.max(1, ...rows.map(r => r.n));
-  return `<div class="viewhead"><div class="scale" role="tablist" aria-label="Progress view"><button role="tab" aria-selected="true" data-a="prog" data-s="skyline">SKYLINE</button><button role="tab" aria-selected="false" data-a="prog" data-s="journey">JOURNEY</button></div><span class="count">Level ${t.lvl} · ${t.pts} XP</span></div>
+  return `<p class="count">Level ${t.lvl} · ${t.pts} XP</p>
     <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}. Every category's XP adds up to your overall level.</p>
     <div class="catcards">${cats}</div>
     <div class="cards">
@@ -605,13 +710,50 @@ function viewProgress(t) {
     </div>`;
 }
 
+// ---- main menu and sections ----
+const SECTIONS = {
+  today: { name: 'Today', subs: [['day', 'DAY'], ['week', 'WEEK'], ['month', 'MONTH']], key: 'scale' },
+  plan: { name: 'Plan', subs: [['habits', 'HABITS'], ['goals', 'GOALS'], ['cats', 'CATEGORIES']], key: 'plan' },
+  progress: { name: 'Progress', subs: [['skyline', 'SKYLINE'], ['journey', 'JOURNEYS']], key: 'prog' },
+};
+function newButton() {
+  if (ui.view === 'plan' && ui.plan === 'goals') return '<button class="btn solid newbtn" data-a="newgoal">+ NEW GOAL</button>';
+  if (ui.view === 'plan' && ui.plan === 'cats') return '<button class="btn solid newbtn" data-a="newcat">+ NEW CATEGORY</button>';
+  if (ui.view === 'progress') return ui.prog === 'journey' ? '<button class="btn newbtn" data-a="newgoal">+ NEW GOAL</button>' : '';
+  return '<button class="btn solid newbtn" data-a="new">+ NEW</button>';
+}
+function sectionHead() {
+  const sec = SECTIONS[ui.view], cur = ui[sec.key];
+  return `<div class="sechead"><button class="back" data-a="go" data-v="home">‹ MENU</button><h2>${esc(sec.name.toUpperCase())}</h2>${newButton()}</div>
+    <div class="subtabs" role="tablist" aria-label="${esc(sec.name)}">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>`;
+}
+function viewHome(t) {
+  const items = [...liveHabits().filter(dueToday), ...liveTasks().filter(dueToday)];
+  const done = items.filter(h => h.kind === 'task' ? h.done : units(h, today()) >= dayCap(h)).length;
+  const cl = clarity().pct, act = liveGoals().filter(g => !reached(g));
+  const card = (v, title, big, sub, pct, subs, key) => `<div class="menucard">
+    <button class="menumain" data-a="go" data-v="${v}"><span class="lab">${title}</span><span class="menubig">${big}</span><span class="menusub">${sub}</span>
+      ${pct === null ? '' : `<span class="bar"><i style="width:${pct}%"></i></span>`}<span class="arrow" aria-hidden="true">›</span></button>
+    <div class="menulinks">${subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${key}" data-s="${s}">${l}</button>`).join('')}</div></div>`;
+  return `<div class="menu">
+    ${card('today', 'TODAY', items.length ? `${done} of ${items.length} done` : 'Nothing due', items.length ? (done === items.length ? 'All done. The light is yours.' : `${items.length - done} left today`) : 'Add a habit to get started', items.length ? Math.round(done / items.length * 100) : null, SECTIONS.today.subs, 'scale')}
+    ${card('plan', 'PLAN', `${plural(liveHabits().length, 'habit')} · ${plural(act.length, 'goal')}`, `${liveTasks().filter(x => !x.done).length} open tasks · ${t.cats.length} categories`, null, SECTIONS.plan.subs, 'plan')}
+    ${card('progress', 'PROGRESS', `Level ${t.lvl}`, `${t.pts} XP${cl === null ? '' : ` · clarity ${cl}%`} · Day ${walkDay()} of the Long Walk`, t.pts % PER_LEVEL, SECTIONS.progress.subs, 'prog')}
+  </div>`;
+}
+
 // ---- render ----
 const signedIn = () => !!(window.Sync && Sync.user());
 function render() {
   const t = renderStats();
   for (const b of document.querySelectorAll('#tabs [data-v]')) b.setAttribute('aria-current', b.dataset.v === ui.view ? 'page' : 'false');
-  $('view').innerHTML = ui.view === 'habits' ? viewHabits() : ui.view === 'progress' ? viewProgress(t) : ui.view === 'goals' ? viewGoals() : ui.view === 'cats' ? viewCats(t) : viewToday();
-  $('account').hidden = ui.view !== 'habits';   // account lives at the bottom of the Habits tab
+  let body;
+  if (ui.view === 'home') body = viewHome(t);
+  else if (ui.view === 'today') body = sectionHead() + viewToday();
+  else if (ui.view === 'plan') body = sectionHead() + (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits());
+  else body = sectionHead() + viewProgress(t);
+  $('view').innerHTML = body;
+  $('account').hidden = ui.view !== 'home';   // account lives at the bottom of the main menu
   renderAccount();
   if (sheetState && (sheetState.type === 'detail' || sheetState.type === 'goal')) renderSheet();
 }
@@ -827,7 +969,7 @@ function submitForm() {
     if (f.kind === 'habit') Object.assign(h, { period: f.period, mode: f.mode, target: f.target, days: f.days.slice().sort((a, b) => a - b), start: today(), pauses: [] });
     else Object.assign(h, { done: false, doneDay: null });
     db.habits.push(h); linkGoals(h.id, f.goals); save(); closeSheet();
-    ui.view = 'today'; ui.scale = 'day'; saveUi(); render();
+    if (ui.view === 'home' || ui.view === 'progress') { ui.view = 'today'; ui.scale = 'day'; } saveUi(); render();
     toast(f.kind === 'task' ? 'Task added.' : `Habit added: ${describe(h).toLowerCase()}.`);
   }
 }
@@ -846,7 +988,7 @@ function saveGoal(s, f, catId) {
   if (s.id) { g = db.goals.find(x => x.id === s.id); Object.assign(g, fields); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; }
   else { g = { id: uid(), ...fields, manual: {}, start: today(), doneAt: null }; db.goals.push(g); }
   const newly = checkGoals();
-  save(); closeSheet(); ui.view = 'goals'; saveUi(); render();
+  save(); closeSheet(); if (!(ui.view === 'progress' && ui.prog === 'journey')) { ui.view = 'plan'; ui.plan = 'goals'; } saveUi(); render();
   toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : s.id ? 'Saved.' : 'Goal added.');
 }
 function renderGoal(s) {
@@ -869,7 +1011,7 @@ function renderGoal(s) {
     <p class="goalstatus">${reached(g) ? `Reached on ${esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}. +${GOAL_XP} XP.` : `${esc(g.type === 'streak' ? 'Keep the streak going.' : timeLeft(g))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(p.txt)}</span>` : ''}${mo !== null ? ` · habits ${mo}% kept lately` : ''}`}</p>
     ${g.type === 'count' && !reached(g) ? `<div class="btns"><button class="btn" data-a="gplus" data-id="${esc(g.id)}">+1 BY HAND</button><span class="empty-line" style="align-self:center">For progress that isn't a habit check-in.</span></div>` : ''}
     ${steps}${fuel}
-    <div class="btns end"><button type="button" class="btn" data-a="gdelete" data-id="${esc(g.id)}">Delete</button><button type="button" class="btn solid" data-a="gedit" data-id="${esc(g.id)}">Edit</button></div>`;
+    <div class="btns end"><button type="button" class="btn" data-a="gjourney" data-id="${esc(g.id)}">See its journey</button><button type="button" class="btn" data-a="gdelete" data-id="${esc(g.id)}">Delete</button><button type="button" class="btn solid" data-a="gedit" data-id="${esc(g.id)}">Edit</button></div>`;
 }
 function renderDetail(s) {
   const h = db.habits.find(x => x.id === s.id);
@@ -911,7 +1053,7 @@ function toggleDay(id, day) {
 document.addEventListener('click', e => {
   if (e.target.id === 'sheet') { closeSheet(); return; }
   if (e.target.id === 'signOut') { Sync.signOut(); return; }
-  if (e.target.closest('#acctLink')) { e.preventDefault(); ui.view = 'habits'; saveUi(); render(); $('account').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (e.target.closest('#acctLink')) { e.preventDefault(); ui.view = 'home'; saveUi(); render(); $('account').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const b = e.target.closest('[data-a],[data-f],#tabs [data-v]');
   if (!b) return;
   if (b.dataset.f && sheetState && sheetState.type === 'form') { e.preventDefault(); formClick(b); return; }
@@ -921,11 +1063,15 @@ document.addEventListener('click', e => {
     catSheet(sheetState); return;
   }
   if (b.closest('#tabs') && b.dataset.v) { ui.view = b.dataset.v; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
+  if (b.dataset.a === 'go') { ui.view = b.dataset.v; if (b.dataset.k) ui[b.dataset.k] = b.dataset.s; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
+  if (b.dataset.a === 'sub') { ui[b.dataset.k] = b.dataset.s; saveUi(); render(); return; }
   const a = b.dataset.a, id = b.dataset.id;
   if (a === 'tog') toggle(id);
   else if (a === 'open') { const h = db.habits.find(x => x.id === id); if (h && h.kind === 'habit') openSheet({ type: 'detail', id }); }
   else if (a === 'scale') { ui.scale = b.dataset.s; saveUi(); render(); }
   else if (a === 'prog') { ui.prog = b.dataset.s; saveUi(); render(); }
+  else if (a === 'journey') { ui.journey = id; saveUi(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (a === 'gjourney') { ui.view = 'progress'; ui.prog = 'journey'; ui.journey = id; saveUi(); closeSheet(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (a === 'new') openSheet({ type: 'form', f: blankForm() });
   else if (a === 'close') closeSheet();
   else if (a === 'edit') {

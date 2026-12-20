@@ -30,9 +30,10 @@
   <header class="hero">
     <div class="topbar">
       <span class="eyebrow" id="dateLine">TODAY</span>
+      <span class="topbtns"><button class="icon-btn" data-a="new" aria-label="New habit, task or goal"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <a href="#account" class="icon-btn" id="acctLink" aria-label="Account">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
-      </a>
+      </a></span>
     </div>
     <div class="overall">
       <div class="eyebrow wide" id="lvlLabel">LEVEL</div>
@@ -47,14 +48,10 @@
   <section class="panel">
     <div class="scan" aria-hidden="true"></div>
     <nav class="tabs" id="tabs" aria-label="Main">
+      <button data-v="home">MENU</button>
       <button data-v="today">TODAY</button>
-      <button data-v="habits">HABITS</button>
-      <button data-v="goals">GOALS</button>
-      <button data-v="cats">CATEGORIES</button>
+      <button data-v="plan">PLAN</button>
       <button data-v="progress">PROGRESS</button>
-      <button class="add" data-a="new" aria-label="New habit, task or goal">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="addlabel">NEW <kbd>N</kbd></span>
-      </button>
     </nav>
     <div id="view"></div>
     <section id="account" class="account"></section>
