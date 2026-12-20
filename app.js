@@ -42,17 +42,19 @@ const DEFAULT_CATS = [
 //           task:  done, doneDay, legacy}]
 // checks: {habitId: {"2026-12-20": {n, at}}}
 // legacy: {"2026-12-16": 3}  tasks finished per day before habits existed (still counts toward total XP)
+// goals:  [{id, name, cat, type:'count'|'steps'|'streak', target, unit, deadline, links:[habitIds],
+//           manual:{day:n}, steps:[{id,name,due,done,doneDay}], start, doneAt, at, del}]
 function migrate(o) {
   o = o || {};
   if (o.v === 2) {
     const cats = (o.cats && o.cats.length) ? o.cats : DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT }));
-    return { v: 2, cats, habits: o.habits || [], checks: o.checks || {}, legacy: o.legacy || {} };
+    return { v: 2, cats, habits: o.habits || [], checks: o.checks || {}, legacy: o.legacy || {}, goals: o.goals || [] };
   }
   const habits = (o.tasks || []).map(t => ({
     id: t.id, kind: 'task', name: t.t, cat: 'mind', done: !!t.done, doneDay: t.day || null, legacy: true,
     ts: t.ts || Date.now(), at: t.at || nowIso(), del: !!t.del,
   }));
-  return { v: 2, cats: DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT })), habits, checks: {}, legacy: { ...(o.log || {}) } };
+  return { v: 2, cats: DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT })), habits, checks: {}, legacy: { ...(o.log || {}) }, goals: [] };
 }
 function load() { try { return migrate(JSON.parse(localStorage.getItem(STORE))); } catch (e) { return migrate(null); } }
 let db = load();
@@ -67,6 +69,9 @@ const liveCats = () => db.cats.filter(c => !c.del);
 const cat = id => db.cats.find(c => c.id === id) || { id, name: 'Other', color: '#C38D69', shape: 'block' };
 const liveHabits = () => db.habits.filter(h => !h.del && h.kind === 'habit');
 const liveTasks = () => db.habits.filter(h => !h.del && h.kind === 'task');
+const liveGoals = () => (db.goals || []).filter(g => !g.del);
+const habitById = id => db.habits.find(h => h.id === id && !h.del);
+const goalsFor = h => liveGoals().filter(g => (g.links || []).includes(h.id));
 
 // ---- periods ----
 const weekStart = d => { const x = midnight(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
@@ -159,6 +164,70 @@ function describe(h) {
   return 'On the ' + ((h.days || []).slice().sort((a, b) => a - b).map(ord).join(', ') || '…');
 }
 
+// ---- goals ----
+const GOAL_XP = 50;            // reaching a goal
+function goalProgress(g) {
+  if (g.type === 'steps') { const st = g.steps || []; return { cur: st.filter(x => x.done).length, tgt: Math.max(1, st.length) }; }
+  if (g.type === 'streak') { const h = habitById((g.links || [])[0]); return { cur: h ? streak(h) : 0, tgt: Math.max(1, g.target | 0) }; }
+  let n = 0;
+  for (const hid of g.links || []) for (const [d, c] of Object.entries(db.checks[hid] || {})) if (d >= (g.start || '')) n += c.n | 0;
+  for (const v of Object.values(g.manual || {})) n += v | 0;
+  return { cur: n, tgt: Math.max(1, g.target | 0) };
+}
+const reached = g => !!g.doneAt;
+function daysLeft(g) { return g.deadline ? Math.round((pday(g.deadline) - now()) / 864e5) : null; }
+function timeLeft(g) {
+  const d = daysLeft(g);
+  if (d === null) return 'No deadline';
+  if (d < 0) return `${plural(-d, 'day')} past the deadline`;
+  if (d === 0) return 'Due today';
+  if (d < 21) return `${plural(d, 'day')} to go`;
+  return `${plural(Math.round(d / 7), 'week')} to go`;
+}
+// how far ahead (+) or behind (−) of an even pace from start to deadline
+function pace(g) {
+  if (!g.deadline || reached(g)) return null;
+  const { cur, tgt } = goalProgress(g);
+  if (g.type === 'steps') {
+    const late = (g.steps || []).filter(x => !x.done && x.due && x.due < today()).length;
+    return late ? { txt: `${plural(late, 'step')} overdue`, bad: true } : { txt: 'on schedule', bad: false };
+  }
+  if (g.type !== 'count') return null;
+  const s = pday(g.start || today()), e = pday(g.deadline), span = Math.max(1, (e - s) / 864e5);
+  const frac = Math.min(1, Math.max(0, (now() - s) / 864e5 / span));
+  const diff = Math.round(cur - tgt * frac);
+  if (diff > 0) return { txt: `${diff} ahead of pace`, bad: false };
+  if (diff < 0) return { txt: `${-diff} behind pace`, bad: true };
+  return { txt: 'on pace', bad: false };
+}
+// how well the linked habits have been kept over the last 4 weeks
+function momentum(g) {
+  const hs = (g.links || []).map(habitById).filter(Boolean);
+  if (!hs.length) return null;
+  let ok = 0, tot = 0;
+  const from = addDays(now(), -27);
+  for (const h of hs) {
+    for (let d = range(h.period, from)[0]; d <= now(); d = next(h.period, d)) {
+      if (!started(h, d) || paused(h, d)) continue;
+      const cur = range(h.period, d)[1] >= now();
+      if (cur && !met(h, d)) continue;            // the period still running doesn't count against you
+      tot++; if (met(h, d)) ok++;
+    }
+  }
+  return tot ? Math.round(ok / tot * 100) : null;
+}
+function goalXp(g) { return (g.steps || []).filter(x => x.done).length * XP_CHECK + (reached(g) ? GOAL_XP : 0); }
+// mark goals that have just been reached; returns their names
+function checkGoals() {
+  const out = [];
+  for (const g of liveGoals()) {
+    const { cur, tgt } = goalProgress(g);
+    if (reached(g)) { if (g.doneAt === today() && cur < tgt) { g.doneAt = null; g.at = nowIso(); } continue; }  // undone the same day
+    if (cur >= tgt) { g.doneAt = today(); g.at = nowIso(); out.push(g); }
+  }
+  return out;
+}
+
 // ---- totals, levels ----
 function catXp(id) {
   let xp = 0;
@@ -167,6 +236,7 @@ function catXp(id) {
     if (h.kind === 'habit') xp += habitXp(h);
     else if (h.done && !h.legacy && !h.del) xp += XP_CHECK;
   }
+  for (const g of liveGoals()) if (g.cat === id) xp += goalXp(g);
   return xp;
 }
 const legacyXp = () => Object.values(db.legacy).reduce((a, n) => a + (n | 0), 0) * XP_CHECK;
@@ -174,7 +244,8 @@ function totals() {
   const lc = liveCats();
   const cats = lc.map(c => { const xp = catXp(c.id); return { ...c, xp, lvl: Math.floor(xp / PER_LEVEL) + 1 }; });
   const orphan = db.habits.filter(h => !lc.some(c => c.id === h.cat)).reduce((a, h) => a + (h.kind === 'habit' ? habitXp(h) : (h.done && !h.legacy && !h.del ? XP_CHECK : 0)), 0);
-  const pts = cats.reduce((a, c) => a + c.xp, 0) + legacyXp() + orphan;
+  const orphanGoals = liveGoals().filter(g => !lc.some(c => c.id === g.cat)).reduce((a, g) => a + goalXp(g), 0);
+  const pts = cats.reduce((a, c) => a + c.xp, 0) + legacyXp() + orphan + orphanGoals;
   return { pts, lvl: Math.floor(pts / PER_LEVEL) + 1, cats };
 }
 // things finished on a day: habit check-ins, tasks, and old-version tasks
@@ -272,8 +343,9 @@ function habitRow(h) {
   if (h.period !== 'day' || h.mode === 'count') sub += ` · ${Math.min(cnt, tg)} of ${tg}${h.period === 'day' ? ' today' : ''}`;
   if (isMet && h.period !== 'day' && !doneToday) sub += ' · done for this ' + h.period;
   const right = (h.mode === 'count' || h.mode === 'days') && !isMet ? dots(cnt, tg, col) : (st ? `<span class="tag" style="color:${col}">${plural(st, unitWord(h))}</span>` : '');
+  const gl = goalsFor(h).filter(g => !reached(g)).map(g => `<span class="goaltag">→ ${esc(g.name)}</span>`).join('');
   return `<li class="${(h.period === 'day' ? doneToday : isMet) ? 'done' : ''}">${checkBox(h, state, col)}
-    <button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(sub)}</small></button>${right}</li>`;
+    <button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(sub)}${gl}</small></button>${right}</li>`;
 }
 function dueToday(h) {
   if (h.kind === 'task') return !h.done || h.doneDay === today();
@@ -361,6 +433,26 @@ function viewHabits() {
     <div class="viewhead"><h2>Categories</h2></div><ul class="list slim">${cats}</ul>
     <button class="btn" data-a="newcat">+ New category</button>`;
 }
+function goalCard(g) {
+  const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), pct = Math.min(100, Math.round(cur / tgt * 100));
+  const p = pace(g), mo = momentum(g);
+  const what = g.type === 'steps' ? `Step ${Math.min(cur + 1, tgt)} of ${tgt}` : g.type === 'streak' ? `${cur} / ${tgt} in a row` : `${cur} / ${tgt}${g.unit ? ' ' + esc(g.unit) : ''}`;
+  const links = (g.links || []).map(habitById).filter(Boolean).map(h => `<span class="chip sm" style="--c:${esc(cat(h.cat).color)}"><i></i>${esc(h.name)}</span>`).join('');
+  const meta = g.type === 'streak' ? 'Streak goal' : timeLeft(g);
+  return `<button class="goal${reached(g) ? ' reached' : ''}" data-a="goal" data-id="${esc(g.id)}" style="--c:${col}">
+    <span class="goalhead"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())}</span><span class="meta">${reached(g) ? 'Reached ' + esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : esc(meta)}</span></span>
+    <span class="gname">${esc(g.name)}</span>
+    <span class="bar"><i style="width:${pct}%;background:${col}"></i></span>
+    <span class="gfoot"><span><b>${what}</b>${p ? ` <span class="${p.bad ? 'bad' : ''}">· ${esc(p.txt)}</span>` : ''}${mo !== null && !reached(g) ? ` <span class="muted">· habits ${mo}% kept</span>` : ''}</span><span class="chips">${links}</span></span>
+    ${!(g.links || []).some(habitById) && !reached(g) ? `<span class="suggest">No habit feeds this yet. Open it to add one.</span>` : ''}
+  </button>`;
+}
+function viewGoals() {
+  const act = liveGoals().filter(g => !reached(g)), done = liveGoals().filter(reached);
+  return `<div class="viewhead"><h2>Goals</h2><span class="count">${act.length ? act.length + ' active' : ''}</span></div>
+    ${act.length ? `<div class="goals">${act.map(goalCard).join('')}</div>` : `<div class="empty"><p>Set something to aim for. Goals can count up from your habits, follow a streak, or be a list of steps.</p><button class="btn solid" data-a="newgoal">Add a goal</button></div>`}
+    ${done.length ? `<div class="viewhead"><h2>Reached</h2><span class="count">${done.length}</span></div><div class="goals">${done.map(goalCard).join('')}</div>` : ''}`;
+}
 function viewProgress(t) {
   const xp = t.pts % PER_LEVEL;
   const cats = t.cats.map(c => {
@@ -386,10 +478,10 @@ const signedIn = () => !!(window.Sync && Sync.user());
 function render() {
   const t = renderStats();
   for (const b of document.querySelectorAll('#tabs [data-v]')) b.setAttribute('aria-current', b.dataset.v === ui.view ? 'page' : 'false');
-  $('view').innerHTML = ui.view === 'habits' ? viewHabits() : ui.view === 'progress' ? viewProgress(t) : viewToday();
+  $('view').innerHTML = ui.view === 'habits' ? viewHabits() : ui.view === 'progress' ? viewProgress(t) : ui.view === 'goals' ? viewGoals() : viewToday();
   $('account').hidden = ui.view !== 'habits';   // account lives at the bottom of the Habits tab
   renderAccount();
-  if (sheetState && sheetState.type === 'detail') renderSheet();
+  if (sheetState && (sheetState.type === 'detail' || sheetState.type === 'goal')) renderSheet();
 }
 
 function renderAccount() {
@@ -438,11 +530,15 @@ function toggle(id) {
     setUnits(h, td, u < cap ? u + 1 : 0);
     bonus = u < cap && !wasMet && met(h, now()) && h.period !== 'day' && h.mode !== 'once';
   }
+  const newly = checkGoals();
   save();
   const after = totals(), gained = after.pts - before.pts, c = cat(h.cat);
+  if (newly.length) { toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP`); pop(); render(); return; }
+  const fed = h.kind === 'habit' && units(h, today()) > 0 ? goalsFor(h).filter(g => g.type === 'count' && !reached(g)) : [];
   const bc = before.cats.find(x => x.id === c.id), ac = after.cats.find(x => x.id === c.id);
   if (after.lvl > before.lvl) { toast(`Level up. You're level ${after.lvl}.`); pop(); }
   else if (ac && bc && ac.lvl > bc.lvl) toast(`${c.name} reached level ${ac.lvl}.`);
+  else if (gained > 0 && fed.length) { const g = fed[0], p = goalProgress(g); toast(`+${gained} XP · +1 toward ${g.name} · ${p.cur} of ${p.tgt}`); }
   else if (gained > 0) toast(`+${gained} XP · ${c.name}${bonus ? ` · ${h.period} complete` : ''}${h.kind === 'habit' && streak(h) > 1 ? ` · ${plural(streak(h), unitWord(h))} in a row` : ''}`);
   render();
 }
@@ -469,11 +565,14 @@ function openSheet(st) {
   setTimeout(() => { const f = $('sheet').querySelector('[autofocus]'); if (f && matchMedia('(hover: hover)').matches) f.focus(); }, 30);
 }
 function closeSheet() { sheetState = null; $('sheet').hidden = true; document.body.classList.remove('locked'); }
-function blankForm(kind) { return { kind: kind || 'habit', name: '', cat: liveCats()[0] ? liveCats()[0].id : 'mind', period: 'day', mode: 'once', target: 3, days: [], newCat: false, catName: '', catColor: PALETTE[3] }; }
+function blankForm(kind) {
+  return { kind: kind || 'habit', name: '', cat: liveCats()[0] ? liveCats()[0].id : 'mind', period: 'day', mode: 'once', target: 3, days: [], newCat: false, catName: '', catColor: PALETTE[3],
+    goals: [], gtype: 'count', gtarget: 20, unit: '', deadline: '', links: [], steps: [], stepName: '', stepDue: '' };
+}
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -499,24 +598,51 @@ function renderForm(s) {
         ${v === 'count' && mode === 'count' ? `<span class="stepper"><button type="button" data-f="target" data-v="-1" aria-label="Fewer">−</button><b>${f.target}</b><button type="button" data-f="target" data-v="1" aria-label="More">+</button><small>a ${per}</small></span>` : ''}
         ${v === 'days' && mode === 'days' ? dayPick : ''}</div>`).join('')}</div>`;
   }
-  const xpLine = f.kind === 'habit'
+  if (f.kind === 'habit') {
+    const gs = liveGoals().filter(g => !reached(g) && g.type !== 'streak');
+    if (gs.length) how += `<p class="lab">SUPPORTS A GOAL</p><div class="chips">${gs.map(g => `<button type="button" class="chip${f.goals.includes(g.id) ? ' on' : ''}" data-f="goal" data-v="${esc(g.id)}" style="--c:${esc(cat(g.cat).color)}"><i></i>${esc(g.name)}</button>`).join('')}</div>`;
+  }
+  if (f.kind === 'goal') {
+    const hs = liveHabits();
+    const habitChips = (field, sel) => hs.length ? `<div class="chips">${hs.map(h => `<button type="button" class="chip${sel.includes(h.id) ? ' on' : ''}" data-f="${field}" data-v="${esc(h.id)}" style="--c:${esc(cat(h.cat).color)}"><i></i>${esc(h.name)}</button>`).join('')}</div>` : '<p class="empty-line">No habits yet. You can link one later.</p>';
+    how = `<p class="lab">KIND OF GOAL</p>${seg('gtype', [['count', 'COUNT UP'], ['steps', 'STEPS'], ['streak', 'STREAK']], f.gtype)}`;
+    if (f.gtype === 'count') how += `<p class="empty-line">Reach a number. Each check-in of a linked habit adds 1, and you can log extra progress by hand.</p>
+      <div class="row2"><label class="field"><span class="lab">TARGET</span><input id="gTarget" type="number" inputmode="numeric" min="1" max="100000" value="${f.gtarget}"></label>
+      <label class="field"><span class="lab">OF WHAT (OPTIONAL)</span><input id="gUnit" maxlength="20" placeholder="sessions, books…" value="${esc(f.unit)}"></label></div>
+      <p class="lab">COUNTS CHECK-INS FROM</p>${habitChips('link', f.links)}`;
+    if (f.gtype === 'steps') how += `<p class="empty-line">A checklist to work through, each step with an optional date. Linked habits show how well you're keeping up.</p>
+      <ul class="list slim steps">${f.steps.map((st, i) => `<li><span class="t"><span class="name">${esc(st.name)}</span>${st.due ? `<small>by ${esc(pday(st.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</small>` : ''}</span><button type="button" class="mini ghost" data-f="rmstep" data-v="${i}" aria-label="Remove step">×</button></li>`).join('')}</ul>
+      <div class="row2 stepadd"><input id="gStepName" placeholder="Add a step, e.g. Run 10 km" maxlength="60" value="${esc(f.stepName)}" aria-label="Step name"><input id="gStepDue" type="date" value="${esc(f.stepDue)}" aria-label="Step date (optional)"><button type="button" class="btn" data-f="addstep" data-v="1">ADD</button></div>
+      <p class="lab">HABITS THAT HELP</p>${habitChips('link', f.links)}`;
+    if (f.gtype === 'streak') how += `<p class="empty-line">Keep one habit going a number of times in a row.</p>
+      <p class="lab">WHICH HABIT</p>${habitChips('one', f.links.slice(0, 1))}
+      <label class="field"><span class="lab">IN A ROW</span><input id="gTarget" type="number" inputmode="numeric" min="1" max="10000" value="${f.gtarget}"></label>`;
+    if (f.gtype !== 'streak') how += `<label class="field"><span class="lab">DEADLINE (OPTIONAL)</span><input id="gDeadline" type="date" value="${esc(f.deadline)}"></label>`;
+  }
+  const xpLine = f.kind === 'goal' ? `+${GOAL_XP} XP when you reach it${f.gtype === 'steps' ? `, plus +${XP_CHECK} for each step` : ''}.` : f.kind === 'habit'
     ? `+${XP_CHECK} XP each time${f.period !== 'day' && f.mode !== 'once' ? `, plus a +${XP_BONUS} bonus for every full ${f.period}` : ''}.`
     : `+${XP_CHECK} XP when it's done.`;
   $('sheetInner').innerHTML = `<form id="habitForm" novalidate>
-    <div class="sheethead"><h2 id="sheetTitle">${edit ? 'Edit' : 'New'} ${f.kind === 'task' ? 'task' : 'habit'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
-    ${edit ? '' : seg('kind', [['habit', 'HABIT'], ['task', 'ONE-TIME TASK']], f.kind)}
-    <label class="field"><span class="lab">NAME</span><input id="fName" value="${esc(f.name)}" maxlength="80" placeholder="${f.kind === 'task' ? 'e.g. Email advisor' : 'e.g. Read 20 pages'}" autofocus autocomplete="off"></label>
+    <div class="sheethead"><h2 id="sheetTitle">${edit ? 'Edit' : 'New'} ${f.kind === 'task' ? 'task' : f.kind}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    ${edit ? '' : seg('kind', [['habit', 'HABIT'], ['task', 'TASK'], ['goal', 'GOAL']], f.kind)}
+    <label class="field"><span class="lab">NAME</span><input id="fName" value="${esc(f.name)}" maxlength="80" placeholder="${f.kind === 'task' ? 'e.g. Email advisor' : f.kind === 'goal' ? 'e.g. Strong by summer' : 'e.g. Read 20 pages'}" autofocus autocomplete="off"></label>
     <p class="lab">CATEGORY</p><div class="chips">${catChips}</div>${newCat}
     ${how}
     <p class="xpnote">${xpLine}</p>
     <p class="formerr" id="formErr" role="alert"></p>
-    <button class="btn solid wide">${edit ? 'SAVE' : f.kind === 'task' ? 'ADD TASK' : 'ADD HABIT'}</button>
+    <button class="btn solid wide">${edit ? 'SAVE' : 'ADD ' + (f.kind === 'task' ? 'TASK' : f.kind.toUpperCase())}</button>
   </form>`;
 }
 function readFields() {
   if (!sheetState || !sheetState.f) return;
   const el = $('fName'); if (el) sheetState.f.name = el.value;
   const c = $('fCatName'); if (c) sheetState.f.catName = c.value;
+  const v = id => { const e = $(id); return e ? e.value : null; };
+  const f = sheetState.f;
+  if (v('gTarget') !== null) f.gtarget = Math.max(1, parseInt(v('gTarget'), 10) || 1);
+  if (v('gUnit') !== null) f.unit = v('gUnit');
+  if (v('gDeadline') !== null) f.deadline = v('gDeadline');
+  if (v('gStepName') !== null) { f.stepName = v('gStepName'); f.stepDue = v('gStepDue') || ''; }
 }
 function formClick(btn) {
   const s = sheetState, f = s.f, k = btn.dataset.f, v = btn.dataset.v;
@@ -529,6 +655,12 @@ function formClick(btn) {
   else if (k === 'mode') f.mode = v;
   else if (k === 'target') f.target = Math.max(1, Math.min(99, f.target + Number(v)));
   else if (k === 'day') { const n = Number(v); f.days = f.days.includes(n) ? f.days.filter(x => x !== n) : [...f.days, n]; }
+  else if (k === 'goal') f.goals = f.goals.includes(v) ? f.goals.filter(x => x !== v) : [...f.goals, v];
+  else if (k === 'gtype') { f.gtype = v; if (v === 'streak') f.links = f.links.slice(0, 1); }
+  else if (k === 'link') f.links = f.links.includes(v) ? f.links.filter(x => x !== v) : [...f.links, v];
+  else if (k === 'one') f.links = f.links[0] === v ? [] : [v];
+  else if (k === 'addstep') { if (f.stepName.trim()) { f.steps.push({ id: uid(), name: f.stepName.trim(), due: f.stepDue || null, done: false }); f.stepName = ''; f.stepDue = ''; } }
+  else if (k === 'rmstep') f.steps.splice(Number(v), 1);
   const y = $('sheet').scrollTop;
   renderForm(s);
   $('sheet').scrollTop = y;
@@ -539,6 +671,11 @@ function submitForm() {
   const err = m => { $('formErr').textContent = m; };
   if (!f.name.trim()) return err('Give it a name.');
   if (f.kind === 'habit' && f.mode === 'days' && !f.days.length) return err('Pick at least one day.');
+  if (f.kind === 'goal') {
+    if (f.gtype === 'steps' && f.stepName.trim()) { f.steps.push({ id: uid(), name: f.stepName.trim(), due: f.stepDue || null, done: false }); f.stepName = ''; }
+    if (f.gtype === 'steps' && !f.steps.length) return err('Add at least one step.');
+    if (f.gtype === 'streak' && !f.links.length) return err('Pick the habit to keep going.');
+  }
   let catId = f.cat;
   if (f.newCat) {
     const nm = f.catName.trim(); if (!nm) return err('Name the new category, or pick one above.');
@@ -546,19 +683,61 @@ function submitForm() {
     const c = { id: uid(), name: nm, color: f.catColor, shape: SHAPES[3 + ((n - 3) % 3 + 3) % 3], at: nowIso() };
     db.cats.push(c); catId = c.id;
   }
+  if (f.kind === 'goal') return saveGoal(s, f, catId);
+  let hid = s.id;
   if (s.id) {
     const h = db.habits.find(x => x.id === s.id);
     Object.assign(h, { name: f.name.trim(), cat: catId, at: nowIso() });
     if (h.kind === 'habit') Object.assign(h, { period: f.period, mode: f.mode, target: f.target, days: f.days.slice().sort((a, b) => a - b) });
-    save(); closeSheet(); render(); toast('Saved.');
+    linkGoals(h.id, f.goals); save(); closeSheet(); render(); toast('Saved.');
   } else {
     const h = { id: uid(), kind: f.kind, name: f.name.trim(), cat: catId, ts: Date.now(), at: nowIso() };
     if (f.kind === 'habit') Object.assign(h, { period: f.period, mode: f.mode, target: f.target, days: f.days.slice().sort((a, b) => a - b), start: today(), pauses: [] });
     else Object.assign(h, { done: false, doneDay: null });
-    db.habits.push(h); save(); closeSheet();
+    db.habits.push(h); linkGoals(h.id, f.goals); save(); closeSheet();
     ui.view = 'today'; ui.scale = 'day'; saveUi(); render();
     toast(f.kind === 'task' ? 'Task added.' : `Habit added: ${describe(h).toLowerCase()}.`);
   }
+}
+function linkGoals(hid, ids) {
+  for (const g of liveGoals()) {
+    if (g.type === 'streak') continue;
+    const has = (g.links || []).includes(hid), want = ids.includes(g.id);
+    if (has !== want) { g.links = want ? [...(g.links || []), hid] : g.links.filter(x => x !== hid); g.at = nowIso(); }
+  }
+}
+function saveGoal(s, f, catId) {
+  const fields = { name: f.name.trim(), cat: catId, type: f.gtype, target: f.gtarget, unit: f.unit.trim(), deadline: f.gtype === 'streak' ? null : (f.deadline || null),
+    links: f.links.slice(), steps: f.steps.map(x => ({ ...x })), at: nowIso() };
+  db.goals = db.goals || [];
+  let g;
+  if (s.id) { g = db.goals.find(x => x.id === s.id); Object.assign(g, fields); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; }
+  else { g = { id: uid(), ...fields, manual: {}, start: today(), doneAt: null }; db.goals.push(g); }
+  const newly = checkGoals();
+  save(); closeSheet(); ui.view = 'goals'; saveUi(); render();
+  toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : s.id ? 'Saved.' : 'Goal added.');
+}
+function renderGoal(s) {
+  const g = liveGoals().find(x => x.id === s.id);
+  if (!g) { closeSheet(); return; }
+  const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), pct = Math.min(100, Math.round(cur / tgt * 100));
+  const p = pace(g), mo = momentum(g);
+  const big = g.type === 'steps' ? `${cur}<small>/${tgt}</small>` : `${cur}<small>/${tgt}</small>`;
+  const label = g.type === 'steps' ? 'STEPS DONE' : g.type === 'streak' ? 'IN A ROW' : (g.unit ? g.unit.toUpperCase() : 'SO FAR');
+  const hs = (g.links || []).map(habitById).filter(Boolean);
+  const steps = g.type === 'steps' ? `<p class="lab">STEPS</p><ul class="list slim">${(g.steps || []).map(st => `<li class="${st.done ? 'done' : ''}">
+      <button class="chk" data-a="gstep" data-g="${esc(g.id)}" data-s="${esc(st.id)}" aria-label="${st.done ? 'Undo' : 'Done'}: ${esc(st.name)}"><i style="${st.done ? `background:${col};border-color:${col}` : `border-color:${col}`}">${st.done ? CHECK : ''}</i></button>
+      <span class="t"><span class="name">${esc(st.name)}</span>${st.due ? `<small class="${!st.done && st.due < today() ? 'bad' : ''}">by ${esc(pday(st.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</small>` : ''}</span></li>`).join('')}</ul>` : '';
+  const fuel = `<p class="lab">${g.type === 'count' ? 'COUNTING CHECK-INS FROM' : g.type === 'streak' ? 'THE HABIT' : 'FUELED BY YOUR HABITS'}</p>
+    ${hs.length ? `<ul class="list slim">${hs.map(h => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(describe(h))}</small></button><span class="tag" style="color:${esc(cat(h.cat).color)}">${streak(h) ? plural(streak(h), unitWord(h)) : '—'}</span></li>`).join('')}</ul>` : ''}
+    ${g.type !== 'streak' && !reached(g) ? `<button class="btn" data-a="goalhabit" data-id="${esc(g.id)}">+ Add a habit for this goal</button>` : ''}`;
+  $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${g.type === 'count' ? 'COUNT UP' : g.type.toUpperCase()} GOAL</div><h2 id="sheetTitle">${esc(g.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <div class="bigstreak"><b style="color:${col}">${big}</b><span>${esc(label)}</span></div>
+    <div class="bar big"><i style="width:${pct}%;background:${col}"></i></div>
+    <p class="goalstatus">${reached(g) ? `Reached on ${esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}. +${GOAL_XP} XP.` : `${esc(g.type === 'streak' ? 'Keep the streak going.' : timeLeft(g))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(p.txt)}</span>` : ''}${mo !== null ? ` · habits ${mo}% kept lately` : ''}`}</p>
+    ${g.type === 'count' && !reached(g) ? `<div class="btns"><button class="btn" data-a="gplus" data-id="${esc(g.id)}">+1 BY HAND</button><span class="empty-line" style="align-self:center">For progress that isn't a habit check-in.</span></div>` : ''}
+    ${steps}${fuel}
+    <div class="btns end"><button type="button" class="btn" data-a="gdelete" data-id="${esc(g.id)}">Delete</button><button type="button" class="btn solid" data-a="gedit" data-id="${esc(g.id)}">Edit</button></div>`;
 }
 function renderDetail(s) {
   const h = db.habits.find(x => x.id === s.id);
@@ -583,6 +762,7 @@ function renderDetail(s) {
       <button type="button" class="mini" data-a="month" data-m="${nm.getFullYear()}-${pad2(nm.getMonth() + 1)}" ${nm > now() ? 'disabled' : ''} aria-label="Next month">›</button></div>
     <div class="cal" style="--c:${col}"><span class="wd">M</span><span class="wd">T</span><span class="wd">W</span><span class="wd">T</span><span class="wd">F</span><span class="wd">S</span><span class="wd">S</span>${cells}</div>
     <p class="empty-line">Tap a past day to fill in or clear a check-in you forgot.</p>
+    ${goalsFor(h).length ? `<p class="lab">FEEDS ${goalsFor(h).length > 1 ? 'THESE GOALS' : 'THIS GOAL'}</p><div class="chips">${goalsFor(h).map(g => `<button type="button" class="chip" data-a="goal" data-id="${esc(g.id)}" style="--c:${esc(cat(g.cat).color)}"><i></i>${esc(g.name)}${reached(g) ? ' ✓' : ` · ${goalProgress(g).cur}/${goalProgress(g).tgt}`}</button>`).join('')}</div>` : ''}
     <div class="btns end"><button type="button" class="btn" data-a="delete" data-id="${esc(h.id)}">Delete</button><button type="button" class="btn" data-a="pause" data-id="${esc(h.id)}">${isPaused(h) ? 'Resume' : 'Pause'}</button><button type="button" class="btn solid" data-a="edit" data-id="${esc(h.id)}">Edit</button></div>`;
 }
 function toggleDay(id, day) {
@@ -590,7 +770,9 @@ function toggleDay(id, day) {
   const u = units(h, day), cap = dayCap(h);
   setUnits(h, day, u < cap ? u + 1 : 0);
   if (u < cap && day < (h.start || day)) { h.start = day; h.at = nowIso(); }  // filling in days before the habit was added
+  const newly = checkGoals();
   save(); render();
+  if (newly.length) toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP`);
 }
 
 // ---- events ----
@@ -610,13 +792,42 @@ document.addEventListener('click', e => {
   else if (a === 'close') closeSheet();
   else if (a === 'edit') {
     const h = db.habits.find(x => x.id === id);
-    openSheet({ type: 'form', id, f: { ...blankForm(h.kind), name: h.name, cat: h.cat, period: h.period || 'day', mode: h.mode || 'once', target: h.target || 3, days: (h.days || []).slice() } });
+    openSheet({ type: 'form', id, f: { ...blankForm(h.kind), name: h.name, cat: h.cat, period: h.period || 'day', mode: h.mode || 'once', target: h.target || 3, days: (h.days || []).slice(), goals: goalsFor(h).map(g => g.id) } });
   }
   else if (a === 'delete') remove(id);
   else if (a === 'pause') togglePause(id);
   else if (a === 'day') toggleDay(sheetState.id, b.dataset.d);
   else if (a === 'month') { sheetState.month = b.dataset.m; renderSheet(); }
   else if (a === 'newcat') openSheet({ type: 'form', f: { ...blankForm('habit'), newCat: true } });
+  else if (a === 'newgoal') openSheet({ type: 'form', f: blankForm('goal') });
+  else if (a === 'goal') {
+    openSheet({ type: 'goal', id });
+  }
+  else if (a === 'goalhabit') { const g = liveGoals().find(x => x.id === id); openSheet({ type: 'form', f: { ...blankForm('habit'), cat: g.cat, goals: [g.id] } }); }
+  else if (a === 'gplus') {
+    const g = liveGoals().find(x => x.id === id); g.manual = g.manual || {}; const k = today();
+    g.manual[k] = (g.manual[k] | 0) + 1; g.at = nowIso();
+    const newly = checkGoals(); save(); render();
+    const p = goalProgress(g);
+    toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : `+1 toward ${g.name} · ${p.cur} of ${p.tgt}`, () => { g.manual[k] = Math.max(0, (g.manual[k] | 0) - 1); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; g.at = nowIso(); save(); render(); });
+  }
+  else if (a === 'gstep') {
+    const g = liveGoals().find(x => x.id === b.dataset.g), st = g && (g.steps || []).find(x => x.id === b.dataset.s); if (!st) return;
+    st.done = !st.done; st.doneDay = st.done ? today() : null; g.at = nowIso();
+    if (!st.done && goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null;
+    const newly = checkGoals(); save(); render();
+    toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : st.done ? `+${XP_CHECK} XP · step done` : 'Step reopened.');
+    if (newly.length) pop();
+  }
+  else if (a === 'gedit') {
+    const g = liveGoals().find(x => x.id === id);
+    openSheet({ type: 'form', id, f: { ...blankForm('goal'), name: g.name, cat: g.cat, gtype: g.type, gtarget: g.target || 20, unit: g.unit || '', deadline: g.deadline || '', links: (g.links || []).slice(), steps: (g.steps || []).map(x => ({ ...x })) } });
+  }
+  else if (a === 'gdelete') {
+    const g = liveGoals().find(x => x.id === id); if (!g) return;
+    g.del = true; g.at = nowIso(); save(); closeSheet(); render();
+    toast(`Deleted “${g.name}”`, () => { g.del = false; g.at = nowIso(); save(); render(); });
+  }
   else if (a === 'delcat') {
     const c = db.cats.find(x => x.id === id); if (!c) return;
     if (db.habits.some(h => !h.del && h.cat === id)) { toast(`Move or delete ${c.name}'s habits first.`); return; }

@@ -233,3 +233,34 @@ input::placeholder{color:var(--holo-mute)}
 .newcat input{flex:none}
 #view>.viewhead:not(:first-child){margin-top:18px}
 .catchips span{letter-spacing:.06em}
+
+/* ---------- goals ---------- */
+.goals{display:flex;flex-direction:column;gap:10px}
+.goal{display:flex;flex-direction:column;gap:6px;text-align:left;width:100%;border:1px solid rgba(255,180,120,.25);border-left:3px solid var(--c);background:none;color:var(--holo);padding:12px 14px}
+.goal.reached{opacity:.7}
+.goal:hover{background:rgba(255,138,61,.05)}
+.goalhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.goal .meta{font-size:12px;color:var(--holo-mute)}
+.gname{font-size:17px;font-weight:500;line-height:1.25}
+.goal .bar{margin:4px 0 2px}
+.goal .bar i{box-shadow:0 0 8px var(--c)}
+.gfoot{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px}
+.gfoot b{font-weight:600}
+.bad{color:#FFB08A}
+.muted{color:var(--holo-mute)}
+.suggest{font-size:13px;color:var(--c);border:1px dashed var(--c);padding:7px 10px;margin-top:4px}
+.chip.sm{min-height:26px;padding:0 8px;font-size:12px;gap:6px}
+.chip.sm i{width:6px;height:6px}
+.goaltag{display:block;color:var(--ember);font-size:12px}
+.goalstatus{margin:0;font-size:14px;color:var(--holo-mute)}
+.bigstreak b small{font-size:.4em;font-weight:300;margin-left:2px;color:var(--holo-mute)}
+.row2{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row2 .field{flex:1 1 140px}
+.row2 input{flex:1 1 140px}
+.stepadd input[type=date]{flex:0 1 160px}
+.steps:empty{display:none}
+input[type=date]{color-scheme:dark}
+@media (max-width:899px){.tabs button{font-size:14px;letter-spacing:.06em}}
+.sheet-inner{display:flex;flex-direction:column;gap:12px}
+.sheet-inner .bigstreak{margin:0}
+@media (max-width:899px){.tabs{gap:0;padding-left:6px;padding-right:8px}.tabs button{font-size:13px;letter-spacing:.04em}.tabs .add{width:50px;height:50px}}
