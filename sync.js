@@ -1,4 +1,5 @@
 // Organization motivation tool: sign-in and sync through Supabase.
+// Your habits are stored as one JSON document per user (table omt_user_data).
 // Uses its own Supabase project. Tables are set up by supabase-setup.sql.
 'use strict';
 const SB_URL = 'https://vzcwnenzftljxqpmadmb.supabase.co';
@@ -14,18 +15,28 @@ window.Sync = (() => {
   const rawName = () => (user && user.user_metadata && user.user_metadata.username) || '';
   const name = () => rawName() || ((user && user.email) || '').split('@')[0] || 'Player';
 
-  // ---- your own tasks: one row per user in omt_user_data ----
-  const sig = () => JSON.stringify([App.db.tasks, App.db.log]);
-  function merge(local, remote) {
-    const tasks = new Map();
-    for (const t of [...(remote.tasks || []), ...(local.tasks || [])]) {
-      if (!t || !t.id) continue;
-      const old = tasks.get(t.id);
-      if (!old || (t.at || '') >= (old.at || '')) tasks.set(t.id, t);
+  // ---- your habits: one row per user in omt_user_data ----
+  let pending = false;
+  const sig = () => JSON.stringify(App.db);
+  const newer = (a, b) => (!b || (a.at || '') >= (b.at || '')) ? a : b;
+  function byId(xs, ys) {
+    const m = new Map();
+    for (const x of [...(ys || []), ...(xs || [])]) { if (x && x.id) m.set(x.id, newer(x, m.get(x.id))); }
+    return [...m.values()];
+  }
+  // local and remote are both turned into the current shape first, so an old copy merges cleanly
+  function merge(localRaw, remoteRaw) {
+    const local = App.migrate(localRaw), remote = App.migrate(remoteRaw && Object.keys(remoteRaw).length ? remoteRaw : { v: 2, cats: local.cats });
+    const checks = {};
+    for (const src of [remote.checks, local.checks]) {
+      for (const [hid, days] of Object.entries(src || {})) {
+        checks[hid] = checks[hid] || {};
+        for (const [d, c] of Object.entries(days || {})) checks[hid][d] = newer(c, checks[hid][d]);
+      }
     }
-    const log = { ...(remote.log || {}) };
-    for (const [k, v] of Object.entries(local.log || {})) log[k] = Math.max(v | 0, log[k] | 0);
-    return { tasks: [...tasks.values()], log, group: local.group || remote.group || null };
+    const legacy = { ...remote.legacy };
+    for (const [k, v] of Object.entries(local.legacy)) legacy[k] = Math.max(v | 0, legacy[k] | 0);
+    return { v: 2, cats: byId(local.cats, remote.cats), habits: byId(local.habits, remote.habits), checks, legacy };
   }
   async function pull() {
     if (!user || busy) return;
@@ -36,25 +47,26 @@ window.Sync = (() => {
       App.db = merge(App.db, (data && data.data) || {});
       App.saveLocal();
       busy = false;
-      App.renderStats();
+      App.render();
       await push(true);
     } catch (e) {
       busy = false; status = 'Sync failed: ' + errText(e); App.render();
     }
   }
   async function push(force) {
-    if (!user || busy) return;
+    if (!user) return;
+    if (busy) { pending = true; return; }
     const s = sig();
     if (!force && s === lastSig) return;
     busy = true;
     try {
-      const { error } = await client.from('omt_user_data').upsert({
-        user_id: user.id, data: { tasks: App.db.tasks, log: App.db.log, group: App.db.group }, updated_at: new Date().toISOString(),
-      });
+      const { error } = await client.from('omt_user_data').upsert({ user_id: user.id, data: App.db, updated_at: new Date().toISOString() });
       if (error) throw error;
       lastSig = s; status = 'Synced ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     } catch (e) { status = 'Sync failed: ' + errText(e); }
-    busy = false; App.render();
+    busy = false;
+    if (pending) { pending = false; return push(false); }
+    App.render();
   }
 
   // ---- account ----
