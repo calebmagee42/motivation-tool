@@ -36,7 +36,8 @@ window.Sync = (() => {
     }
     const legacy = { ...remote.legacy };
     for (const [k, v] of Object.entries(local.legacy)) legacy[k] = Math.max(v | 0, legacy[k] | 0);
-    return { v: 2, cats: byId(local.cats, remote.cats), habits: byId(local.habits, remote.habits), checks, legacy };
+    // every top-level list must be merged here, or it is lost on the next pull (goals once were)
+    return { v: 2, cats: byId(local.cats, remote.cats), habits: byId(local.habits, remote.habits), goals: byId(local.goals, remote.goals), checks, legacy };
   }
   async function pull() {
     if (!user || busy) return;

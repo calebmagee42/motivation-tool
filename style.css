@@ -265,3 +265,25 @@ input[type=date]{color-scheme:dark}
 .sheet-inner{display:flex;flex-direction:column;gap:12px}
 .sheet-inner .bigstreak{margin:0}
 @media (max-width:899px){.tabs{gap:0;padding-left:6px;padding-right:8px}.tabs button{font-size:13px;letter-spacing:.04em}.tabs .add{width:50px;height:50px}}
+
+/* ---------- categories ---------- */
+.catrows{display:flex;flex-direction:column;gap:10px}
+.catrow{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:1px solid rgba(255,180,120,.25);border-left:3px solid var(--c);background:none;color:var(--holo);padding:10px 14px}
+.catrow:hover{background:rgba(255,138,61,.05)}
+.catshape{flex:none;width:44px;height:60px}
+.catinfo{flex:1;display:flex;flex-direction:column;gap:6px}
+.catinfo small{font-size:12px;color:var(--holo-mute)}
+.shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.shapebtn{display:flex;flex-direction:column;align-items:center;gap:4px;border:1px solid var(--edge);background:none;color:var(--holo-mute);padding:8px 4px;font:600 13px var(--cond);letter-spacing:.08em}
+.shapebtn svg{width:48px;height:66px}
+.shapebtn.on{border-color:var(--ember);color:var(--holo);background:rgba(255,138,61,.1)}
+
+/* phones: five tabs across, the + button floats above the bar */
+@media (max-width:899px){
+  .tabs{gap:0;padding:6px 4px calc(8px + env(safe-area-inset-bottom))}
+  .tabs button{font-size:12px;letter-spacing:.03em;padding:14px 0}
+  .tabs .add{position:fixed;right:14px;bottom:calc(76px + env(safe-area-inset-bottom));width:56px;height:56px;border-top:0}
+  .toast{bottom:calc(144px + env(safe-area-inset-bottom))}
+  .panel{margin-bottom:calc(150px + env(safe-area-inset-bottom))}
+}
+@media (max-width:899px){.tabs button{flex:1 1 auto;letter-spacing:0;font-size:12.5px;padding-left:2px;padding-right:2px}}

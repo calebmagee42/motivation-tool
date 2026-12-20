@@ -425,13 +425,11 @@ function viewHabits() {
       <span class="tag" style="color:${esc(c.color)}">${st ? plural(st, unitWord(h)) : '—'}</span></li>`;
   };
   const open = liveTasks().filter(t => !t.done), done = liveTasks().filter(t => t.done).slice(-8).reverse();
-  const cats = liveCats().map(c => `<li><i class="sw" style="background:${esc(c.color)}"></i><span class="t"><span class="name">${esc(c.name)}</span><small>${plural(liveHabits().filter(h => h.cat === c.id).length, 'habit')}</small></span>${DEFAULT_CATS.some(d => d.id === c.id) ? '' : `<button class="mini" data-a="delcat" data-id="${esc(c.id)}">Remove</button>`}</li>`).join('');
   return `<div class="viewhead"><h2>Your habits</h2><span class="count">${all.length ? plural(all.length, 'habit') : ''}</span></div>
     ${all.length ? grouped(all, row) : emptyState('No habits yet.')}
     <div class="viewhead"><h2>One-time tasks</h2><span class="count">${open.length ? open.length + ' open' : ''}</span></div>
     ${open.length || done.length ? `<ul class="list">${[...open, ...done].map(habitRow).join('')}</ul>` : '<p class="empty-line">No tasks. Add one with the + button.</p>'}
-    <div class="viewhead"><h2>Categories</h2></div><ul class="list slim">${cats}</ul>
-    <button class="btn" data-a="newcat">+ New category</button>`;
+`;
 }
 function goalCard(g) {
   const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), pct = Math.min(100, Math.round(cur / tgt * 100));
@@ -452,6 +450,43 @@ function viewGoals() {
   return `<div class="viewhead"><h2>Goals</h2><span class="count">${act.length ? act.length + ' active' : ''}</span></div>
     ${act.length ? `<div class="goals">${act.map(goalCard).join('')}</div>` : `<div class="empty"><p>Set something to aim for. Goals can count up from your habits, follow a streak, or be a list of steps.</p><button class="btn solid" data-a="newgoal">Add a goal</button></div>`}
     ${done.length ? `<div class="viewhead"><h2>Reached</h2><span class="count">${done.length}</span></div><div class="goals">${done.map(goalCard).join('')}</div>` : ''}`;
+}
+const SHAPE_NAMES = { ring: 'Ring', pillar: 'Pillar', spire: 'Spire', block: 'Tower', arch: 'Arch', obelisk: 'Obelisk' };
+function viewCats(t) {
+  const cards = t.cats.map(c => {
+    const hs = liveHabits().filter(h => h.cat === c.id).length, gs = liveGoals().filter(g => g.cat === c.id && !reached(g)).length, r = c.xp % PER_LEVEL;
+    return `<button class="catrow" data-a="editcat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">
+      <svg class="catshape" viewBox="0 0 80 110" aria-hidden="true">${monument({ ...c, color: c.color }, 40, 104, Math.min(c.lvl, 4))}</svg>
+      <span class="catinfo"><span class="lab" style="color:${esc(c.color)}">${esc(c.name.toUpperCase())} · LEVEL ${c.lvl}</span>
+        <span class="bar"><i style="width:${r}%;background:${esc(c.color)}"></i></span>
+        <small>${c.xp} XP · ${plural(hs, 'habit')}${gs ? ' · ' + plural(gs, 'goal') : ''} · ${esc(SHAPE_NAMES[c.shape] || 'Tower')}</small></span>
+      <span class="tag">Edit</span></button>`;
+  }).join('');
+  return `<div class="viewhead"><h2>Categories</h2><span class="count">${t.cats.length} ${t.cats.length === 1 ? 'category' : 'categories'}</span></div>
+    <p class="empty-line">Each category earns its own XP and grows its own monument on your skyline.</p>
+    <div class="catrows">${cards}</div>
+    <button class="btn" data-a="newcat">+ New category</button>`;
+}
+function catSheet(s) {
+  const c = s.id ? db.cats.find(x => x.id === s.id) : null, f = s.f;
+  const shapes = SHAPES.map(sh => `<button type="button" class="shapebtn${f.shape === sh ? ' on' : ''}" data-f="cshape" data-v="${sh}" aria-pressed="${f.shape === sh}"><svg viewBox="0 0 80 110" aria-hidden="true">${monument({ shape: sh, color: f.color }, 40, 104, 3)}</svg><span>${SHAPE_NAMES[sh]}</span></button>`).join('');
+  const used = c ? db.habits.filter(h => !h.del && h.cat === c.id).length + liveGoals().filter(g => g.cat === c.id).length : 0;
+  $('sheetInner').innerHTML = `<form id="catForm" novalidate>
+    <div class="sheethead"><h2 id="sheetTitle">${c ? 'Edit category' : 'New category'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <label class="field"><span class="lab">NAME</span><input id="cName" value="${esc(f.name)}" maxlength="20" placeholder="e.g. Work, Money, Family" autofocus autocomplete="off"></label>
+    <p class="lab">COLOUR</p><div class="swatches">${PALETTE.map(p => `<button type="button" class="swatch${f.color === p ? ' on' : ''}" data-f="ccolor" data-v="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div>
+    <p class="lab">MONUMENT</p><div class="shapes">${shapes}</div>
+    <p class="formerr" id="formErr" role="alert"></p>
+    <button class="btn solid wide">${c ? 'SAVE' : 'ADD CATEGORY'}</button>
+    ${c && !DEFAULT_CATS.some(d => d.id === c.id) ? `<button type="button" class="btn" data-a="delcat" data-id="${esc(c.id)}" ${used ? 'disabled' : ''}>Remove category</button>${used ? `<p class="empty-line">To remove it, first move or delete the ${used} habits, tasks and goals in it.</p>` : ''}` : ''}
+  </form>`;
+}
+function saveCat() {
+  const s = sheetState, f = s.f; f.name = $('cName').value;
+  if (!f.name.trim()) { $('formErr').textContent = 'Give it a name.'; return; }
+  if (s.id) { const c = db.cats.find(x => x.id === s.id); Object.assign(c, { name: f.name.trim(), color: f.color, shape: f.shape, at: nowIso() }); }
+  else db.cats.push({ id: uid(), name: f.name.trim(), color: f.color, shape: f.shape, at: nowIso() });
+  save(); closeSheet(); render(); toast(s.id ? 'Saved.' : `Added ${f.name.trim()}. Its monument is on your skyline.`);
 }
 function viewProgress(t) {
   const xp = t.pts % PER_LEVEL;
@@ -478,7 +513,7 @@ const signedIn = () => !!(window.Sync && Sync.user());
 function render() {
   const t = renderStats();
   for (const b of document.querySelectorAll('#tabs [data-v]')) b.setAttribute('aria-current', b.dataset.v === ui.view ? 'page' : 'false');
-  $('view').innerHTML = ui.view === 'habits' ? viewHabits() : ui.view === 'progress' ? viewProgress(t) : ui.view === 'goals' ? viewGoals() : viewToday();
+  $('view').innerHTML = ui.view === 'habits' ? viewHabits() : ui.view === 'progress' ? viewProgress(t) : ui.view === 'goals' ? viewGoals() : ui.view === 'cats' ? viewCats(t) : viewToday();
   $('account').hidden = ui.view !== 'habits';   // account lives at the bottom of the Habits tab
   renderAccount();
   if (sheetState && (sheetState.type === 'detail' || sheetState.type === 'goal')) renderSheet();
@@ -572,7 +607,7 @@ function blankForm(kind) {
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -783,6 +818,11 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-f],#tabs [data-v]');
   if (!b) return;
   if (b.dataset.f && sheetState && sheetState.type === 'form') { e.preventDefault(); formClick(b); return; }
+  if (b.dataset.f && sheetState && sheetState.type === 'cat') {
+    e.preventDefault(); sheetState.f.name = $('cName').value;
+    if (b.dataset.f === 'ccolor') sheetState.f.color = b.dataset.v; else sheetState.f.shape = b.dataset.v;
+    catSheet(sheetState); return;
+  }
   if (b.closest('#tabs') && b.dataset.v) { ui.view = b.dataset.v; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
   const a = b.dataset.a, id = b.dataset.id;
   if (a === 'tog') toggle(id);
@@ -798,7 +838,8 @@ document.addEventListener('click', e => {
   else if (a === 'pause') togglePause(id);
   else if (a === 'day') toggleDay(sheetState.id, b.dataset.d);
   else if (a === 'month') { sheetState.month = b.dataset.m; renderSheet(); }
-  else if (a === 'newcat') openSheet({ type: 'form', f: { ...blankForm('habit'), newCat: true } });
+  else if (a === 'newcat') { const n = db.cats.length; openSheet({ type: 'cat', f: { name: '', color: PALETTE[n % PALETTE.length], shape: SHAPES[n % SHAPES.length] } }); }
+  else if (a === 'editcat') { const c = db.cats.find(x => x.id === id); openSheet({ type: 'cat', id, f: { name: c.name, color: c.color, shape: c.shape || 'block' } }); }
   else if (a === 'newgoal') openSheet({ type: 'form', f: blankForm('goal') });
   else if (a === 'goal') {
     openSheet({ type: 'goal', id });
@@ -830,14 +871,15 @@ document.addEventListener('click', e => {
   }
   else if (a === 'delcat') {
     const c = db.cats.find(x => x.id === id); if (!c) return;
-    if (db.habits.some(h => !h.del && h.cat === id)) { toast(`Move or delete ${c.name}'s habits first.`); return; }
-    c.del = true; c.at = nowIso(); save(); render();
+    if (db.habits.some(h => !h.del && h.cat === id) || liveGoals().some(g => g.cat === id)) { toast(`Move or delete ${c.name}'s habits and goals first.`); return; }
+    c.del = true; c.at = nowIso(); save(); closeSheet(); render();
     toast(`Removed ${c.name}.`, () => { c.del = false; c.at = nowIso(); save(); render(); });
   }
 });
 document.addEventListener('submit', e => {
   const f = e.target.id;
   if (f === 'habitForm') { e.preventDefault(); submitForm(); }
+  else if (f === 'catForm') { e.preventDefault(); saveCat(); }
   else if (f === 'authForm') {
     e.preventDefault();
     const k = (e.submitter && e.submitter.dataset.k) || 'in';
