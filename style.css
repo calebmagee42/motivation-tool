@@ -55,7 +55,8 @@ a{color:var(--holo)}
 @keyframes pop{40%{transform:scale(1.08);text-shadow:0 0 40px #FFE0B0}}
 
 /* ---------- hologram panel ---------- */
-.panel{position:relative;margin:0 12px calc(92px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--edge);color:var(--holo);padding:14px 18px 22px;display:flex;flex-direction:column;gap:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.panel{position:relative;margin:0 12px calc(92px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--edge);color:var(--holo);padding:14px 18px 22px;display:flex;flex-direction:column;gap:12px}
+/* no backdrop-filter on phones: it would trap the fixed tab bar inside the panel */
 .scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(180deg,rgba(255,190,140,.05) 0 1px,transparent 1px 4px)}
 
 /* tabs: a bar along the bottom on phones, a row at the top of the panel on desktop */
@@ -204,7 +205,7 @@ input::placeholder{color:var(--holo-mute)}
   .skyline{bottom:70px;height:64vh}
   .catchips{left:48px;right:48px;bottom:26px}
   .catchips span{font-size:15px;padding:4px 12px}
-  .panel{margin:24px 24px 24px 0;align-self:start;min-height:calc(100vh - 48px);padding:12px 28px 28px}
+  .panel{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);margin:24px 24px 24px 0;align-self:start;min-height:calc(100vh - 48px);padding:12px 28px 28px}
   .tabs{position:static;padding:0;background:none;border-top:0;border-bottom:1px solid var(--edge);gap:26px}
   .tabs button{flex:none;border-top:0;border-bottom:2px solid transparent;padding:12px 0;margin-bottom:-1px}
   .tabs button[aria-current=page]{border-bottom-color:var(--ember)}
