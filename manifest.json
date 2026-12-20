@@ -1,7 +1,7 @@
 {
   "name": "Organization motivation tool",
   "short_name": "Motivation",
-  "description": "Tasks, XP, streaks and a group leaderboard.",
+  "description": "Tasks, XP and streaks.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
