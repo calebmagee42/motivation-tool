@@ -1,6 +1,6 @@
 # Organization motivation tool
 
-A minimal, game-like to-do app you can save to your phone's home screen. (The name is a placeholder.)
+A to-do app with an orange-haze, monumental look inspired by *Blade Runner 2049*. Save it to your phone's home screen or install it on your computer; the layout adapts to the screen. (The name is a placeholder.)
 
 - Check off a task to earn +10 XP. 100 XP is one level.
 - Finish at least one task a day to keep your streak going.

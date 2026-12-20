@@ -4,67 +4,106 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Organization motivation tool</title>
-<meta name="theme-color" content="#ffc700">
+<meta name="theme-color" content="#E07432">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Motivation">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@200;300;500;600&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="hud">
-  <div class="wrap">
-    <div class="top"><h1>Organization motivation tool</h1><a href="#account" class="acct-link" id="acctLink">Sign in</a></div>
-    <div class="card">
-      <div class="lvl" id="lvlBox"><div><small>Level</small><b id="lvl">1</b></div></div>
-      <div>
-        <div class="xprow"><span>XP</span><span id="xpt">0 / 100</span></div>
-        <div class="xp" aria-hidden="true"><i id="xpb"></i></div>
-        <div class="row">
-          <div class="stat"><b id="streak">0</b><span>day streak</span></div>
-          <div class="stat"><b id="pts">0</b><span>total XP</span></div>
-          <div class="stat"><b id="today">0</b><span>done today</span></div>
-        </div>
+
+<!-- The monument scene: pure decoration behind everything -->
+<div class="scene" aria-hidden="true">
+  <div class="sun"></div>
+  <i class="beam b1"></i><i class="beam b2"></i><i class="beam b3"></i>
+  <svg class="monuments" viewBox="0 0 840 900" preserveAspectRatio="xMidYMax slice">
+    <g fill="#EC9256"><rect x="40" y="420" width="60" height="480"/><rect x="700" y="380" width="70" height="520"/><rect x="560" y="470" width="40" height="430"/><rect x="230" y="500" width="34" height="400"/></g>
+    <ellipse cx="420" cy="360" rx="210" ry="210" fill="none" stroke="#D2692E" stroke-width="36" transform="rotate(-16 420 360)"/>
+    <g fill="#C65A24"><rect x="130" y="320" width="96" height="580"/><rect x="600" y="290" width="104" height="610"/></g>
+    <g fill="#8C3510"><rect x="0" y="540" width="80" height="360"/><path d="M760 500 L840 486 L840 900 L760 900 Z"/></g>
+    <path d="M0 780 Q 420 730 840 780 L840 900 L0 900 Z" fill="#5E2209"/>
+    <g fill="#2A0F05"><circle cx="420" cy="718" r="4.5"/><path d="M416.5 724 h7 l1.4 17 h-2.8 l-1.4 13 h-1.4 l-1.4 -13 h-2.8 z"/></g>
+  </svg>
+  <i class="haze h1"></i><i class="haze h2"></i>
+  <i class="dust d1"></i><i class="dust d2"></i><i class="dust d3"></i>
+</div>
+
+<div class="app">
+  <header class="hero">
+    <div class="topbar">
+      <span class="eyebrow" id="dateLine">TODAY</span>
+      <a href="#account" class="icon-btn" id="acctLink" aria-label="Account">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      </a>
+    </div>
+
+    <!-- Mine: your level -->
+    <div class="level" id="levelView">
+      <div class="eyebrow wide">LEVEL</div>
+      <h1 id="lvl">01</h1>
+      <div class="xp">
+        <div class="segs" id="xpSegs" aria-hidden="true"></div>
+        <div class="xplabels"><span id="xpt">0 / 100 XP</span><span id="toNext">100 TO LEVEL 02</span></div>
+        <div class="stats"><span><b id="streak">0</b> day streak</span><span><b id="today">0</b> done today</span><span><b id="pts">0</b> total XP</span></div>
       </div>
     </div>
-  </div>
-</header>
 
-<main class="wrap">
-  <div class="tabs" role="group" aria-label="Which list">
-    <button id="tMine" aria-pressed="true">My tasks</button>
-    <button id="tGroup" aria-pressed="false">Group</button>
-  </div>
+    <!-- Group: the leaderboard as monuments -->
+    <div class="grouphero" id="groupView" hidden>
+      <div class="eyebrow" id="grpCodeLine"></div>
+      <h1 class="grpname" id="grpName">Group</h1>
+      <div class="pillars" id="pillars"></div>
+    </div>
+  </header>
 
-  <div id="groupBar" class="groupbar" hidden></div>
-  <div id="groupSetup" hidden></div>
+  <section class="panel">
+    <div class="scan" aria-hidden="true"></div>
+    <nav class="tabs" aria-label="Which list">
+      <button id="tMine" aria-pressed="true">MINE</button>
+      <button id="tGroup" aria-pressed="false">GROUP</button>
+    </nav>
 
-  <form id="add">
-    <input id="newTask" placeholder="Add a task…" maxlength="140" autocomplete="off" aria-label="New task">
-    <button>Add</button>
-  </form>
-  <p class="note" id="note"></p>
-  <ul id="list" class="list"></ul>
+    <div id="groupBar" class="groupbar" hidden></div>
+    <div id="groupSetup" hidden></div>
 
-  <section class="sec">
-    <h2>Last 7 days</h2>
-    <div class="bars" id="chart"></div>
+    <div class="listhead">
+      <h2 class="holo" id="listTitle">Today</h2>
+      <span class="count" id="count"></span>
+    </div>
+    <form id="add">
+      <input id="newTask" placeholder="Add a task" maxlength="140" autocomplete="off" aria-label="New task">
+      <kbd class="hint" aria-hidden="true">N</kbd>
+      <button aria-label="Add task">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </form>
+    <p class="note" id="note"></p>
+    <ul id="list" class="list"></ul>
+
+    <div class="cards">
+      <section class="card">
+        <h3>LAST 7 DAYS</h3>
+        <div class="week" id="chart"></div>
+      </section>
+      <section class="card" id="miniCard" hidden>
+        <h3 id="miniTitle">YOUR GROUP</h3>
+        <div class="mini" id="mini"></div>
+      </section>
+    </div>
+
+    <section id="account" class="account"></section>
   </section>
-
-  <section class="sec" id="boardSec" hidden>
-    <h2>Leaderboard</h2>
-    <ul class="list board" id="board"></ul>
-  </section>
-
-  <section class="sec" id="account"></section>
-</main>
+</div>
 
 <div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo" hidden>Undo</button></div>
+
+<svg class="grain" aria-hidden="true"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#grain)"/></svg>
 
 <script src="supabase.js"></script>
 <script src="app.js"></script>

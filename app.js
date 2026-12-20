@@ -51,18 +51,23 @@ function bump(delta) {
   if (window.Sync) Sync.score(totals());
 }
 
+const pad2 = n => String(n).padStart(2, '0');
 function renderStats() {
   const { pts, streak, td } = totals();
   const lv = Math.floor(pts / PER_LEVEL) + 1, xp = pts % PER_LEVEL;
-  $('lvl').textContent = lv;
-  $('xpt').textContent = `${xp} / ${PER_LEVEL}`;
-  $('xpb').style.width = (xp / PER_LEVEL * 100) + '%';
+  $('lvl').textContent = pad2(lv);
+  $('xpt').textContent = `${xp} / ${PER_LEVEL} XP`;
+  $('toNext').textContent = `${PER_LEVEL - xp} TO LEVEL ${pad2(lv + 1)}`;
+  const on = Math.floor(xp / (PER_LEVEL / 10));
+  $('xpSegs').innerHTML = Array.from({ length: 10 }, (_, i) => `<i${i < on ? ' class="on"' : ''}></i>`).join('');
   $('streak').textContent = streak;
   $('pts').textContent = pts;
   $('today').textContent = td;
+  const d = new Date();
+  $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase() + (streak ? ` · DAY ${streak}` : '');
   if (lastLevel !== null && lv > lastLevel) {
-    toast(`Level up! You reached level ${lv}`);
-    const b = $('lvlBox'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    toast(`Level up. You reached level ${lv}.`);
+    const b = $('lvl'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
   }
   lastLevel = lv;
   renderChart();
@@ -72,10 +77,10 @@ function renderChart() {
   const rows = [];
   for (let i = 6; i >= 0; i--) {
     const d = back(i);
-    rows.push({ l: i ? d.toLocaleDateString(undefined, { weekday: 'short' }) : 'Today', n: db.log[dstr(d)] | 0, now: !i });
+    rows.push({ l: d.toLocaleDateString(undefined, { weekday: 'narrow' }), n: db.log[dstr(d)] | 0, now: !i });
   }
   const mx = Math.max(1, ...rows.map(r => r.n));
-  $('chart').innerHTML = rows.map(r => `<div class="bar${r.now ? ' now' : ''}"><span>${esc(r.l)}</span><div class="tr"><i style="width:${r.n / mx * 100}%"></i></div><span class="n">${r.n * PTS}</span></div>`).join('');
+  $('chart').innerHTML = rows.map(r => `<div class="b${r.now ? ' now' : ''}" title="${r.n * PTS} XP"><div class="track"><div class="bar" style="height:${r.n / mx * 100}%"></div></div>${esc(r.l)}</div>`).join('');
 }
 
 // ---- lists ----
@@ -90,22 +95,31 @@ function render() {
   const grp = g && activeGroup();
   $('add').hidden = g && !grp;
   $('list').hidden = g && !grp;
-  $('boardSec').hidden = !grp;
-  $('newTask').placeholder = g ? 'Add a group task…' : 'Add a task…';
+  $('listTitle').textContent = g ? 'Shared list' : 'Today';
+  $('newTask').placeholder = g ? 'Add a group task' : 'Add a task';
+  $('levelView').hidden = !!grp;
+  $('groupView').hidden = !grp;
   renderGroupBar();
   if (!g) {
-    $('note').textContent = `Each task you check off is worth +${PTS} XP. ${PER_LEVEL} XP = one level.` + (signedIn() ? '' : ' Saved on this device; sign in to sync.');
-    renderList(db.tasks.filter(t => !t.del), false);
+    const open = db.tasks.filter(t => !t.del);
+    const done = open.filter(t => t.done && t.day === today()).length, left = open.filter(t => !t.done).length;
+    $('count').textContent = open.length ? `${done} done today · ${left} left` : '';
+    $('note').textContent = signedIn() ? '' : `Each task is worth +${PTS} XP. Saved on this device; sign in to sync.`;
+    renderList(open, false);
   } else if (grp) {
-    $('note').textContent = G.error || `Whoever checks a group task off gets the +${PTS} XP.`;
+    const done = G.tasks.filter(t => t.done).length;
+    $('count').textContent = G.tasks.length ? `${done} of ${G.tasks.length} done` : '';
+    $('note').textContent = G.error || '';
     renderList(G.tasks, true);
-    renderBoard();
   } else {
+    $('count').textContent = '';
     $('note').textContent = G.loading ? 'Loading your groups…' : (G.error || '');
   }
+  renderBoard();
   renderAccount();
 }
 
+const CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1A0904" stroke-width="3.2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 function renderList(arr, isGroup) {
   arr = arr.slice().sort((a, b) => (a.done - b.done) || ((b.ts || 0) - (a.ts || 0)));
   if (!arr.length) {
@@ -113,8 +127,8 @@ function renderList(arr, isGroup) {
     return;
   }
   $('list').innerHTML = arr.map(t => `<li class="${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
-    <button class="chk" data-a="tog" aria-label="${t.done ? 'Mark not done' : 'Mark done'}: ${esc(t.t)}">${t.done ? '✓' : ''}</button>
-    <span class="t">${esc(t.t)}${isGroup && t.done ? `<span class="who">done by ${esc(who(t.by))}</span>` : ''}</span>
+    <button class="chk" data-a="tog" aria-label="${t.done ? 'Mark not done' : 'Mark done'}: ${esc(t.t)}"><i>${t.done ? CHECK : ''}</i></button>
+    <span class="t">${esc(t.t)}${isGroup && t.done ? `<span class="who-did">done by ${esc(who(t.by))}</span>` : ''}</span>
     ${t.done ? '' : `<span class="plus">+${PTS}</span>`}
     <button class="del" data-a="del" aria-label="Delete: ${esc(t.t)}">×</button></li>`).join('');
 }
@@ -124,14 +138,26 @@ function who(id) {
   return (m && m.name) || 'someone';
 }
 
+// The leaderboard: big pillars in the Group view, a small chart beside your list.
 function renderBoard() {
-  if (!G.members.length) { $('board').innerHTML = '<li class="empty">No one here yet.</li>'; return; }
+  const grp = activeGroup();
   const td = today(), y = dstr(back(1));
   const arr = G.members.map(m => ({ ...m, st: (m.last_day === td || m.last_day === y) ? (m.streak | 0) : 0 }))
-    .sort((a, b) => (b.xp | 0) - (a.xp | 0));
-  $('board').innerHTML = arr.map((m, i) => `<li class="${m.user_id === me() ? 'me' : ''}"><span class="rank">${i + 1}</span>
-    <span class="t"><b>${esc(m.user_id === me() ? 'You' : (m.name || 'Player'))}</b><span class="who">Level ${Math.floor((m.xp | 0) / PER_LEVEL) + 1} · ${m.st} day streak</span></span>
-    <span class="sc">${m.xp | 0} XP</span></li>`).join('');
+    .sort((a, b) => (b.xp | 0) - (a.xp | 0)).slice(0, 8);
+  const mx = Math.max(1, ...arr.map(m => m.xp | 0));
+  const nm = m => (m.user_id === me() ? 'You' : (m.name || 'Player'));
+  $('miniCard').hidden = !(grp && view === 'mine' && arr.length);
+  if (!grp) return;
+  $('grpName').textContent = grp.name;
+  $('grpCodeLine').textContent = `GROUP · CODE ${grp.code}`;
+  $('miniTitle').textContent = grp.name.toUpperCase();
+  const fig = '<svg class="figure" viewBox="0 0 14 26" aria-hidden="true"><circle cx="7" cy="4" r="3.4" fill="#2A0F05"/><path d="M4 9h6l1.2 9h-2l-1 8h-2.4l-1-8h-2z" fill="#2A0F05"/></svg>';
+  $('pillars').innerHTML = arr.length ? arr.map((m, i) => `<div class="pillar${m.user_id === me() ? ' me' : ''}">
+      ${i === 0 && (m.xp | 0) > 0 ? fig : ''}
+      <div class="col" style="height:${Math.max(12, (m.xp | 0) / mx * 100)}%;background:${['#8C3510', '#A64418', '#C65A24', '#D9692C'][Math.min(i, 3)]}"><span>${m.xp | 0}</span></div>
+      <div class="who">${esc(nm(m))}<small>Lv ${Math.floor((m.xp | 0) / PER_LEVEL) + 1} · ${m.st} day${m.st === 1 ? '' : 's'}</small></div>
+    </div>`).join('') : '<p class="empty" style="color:#2A0F05">No one here yet.</p>';
+  $('mini').innerHTML = arr.map(m => `<div class="b${m.user_id === me() ? ' me' : ''}" title="${esc(nm(m))}: ${m.xp | 0} XP"><div class="track"><div class="bar" style="height:${Math.max(4, (m.xp | 0) / mx * 100)}%"></div></div><span>${esc(nm(m))}</span></div>`).join('');
 }
 
 function renderGroupBar() {
@@ -167,21 +193,21 @@ let setupOpen = false;
 
 function renderAccount() {
   const el = $('account');
-  $('acctLink').textContent = signedIn() ? 'Account' : 'Sign in';
+  $('acctLink').setAttribute('aria-label', signedIn() ? 'Account' : 'Sign in');
   if (!window.Sync) { el.innerHTML = '<h2>Account</h2><p class="empty">Sign-in is unavailable while offline.</p>'; return; }
   const u = Sync.user();
   if (u) {
-    el.innerHTML = `<div class="acct"><h2>Account</h2>
+    el.innerHTML = `<div class="acct"><h2>ACCOUNT</h2>
       <p>Signed in as <b>${esc(Sync.name())}</b> <span class="status">(${esc(u.email || '')})</span></p>
       <form id="nameForm"><input id="dispName" placeholder="Display name" maxlength="20" value="${esc(Sync.rawName())}"><button>Save name</button></form>
       <p class="status">${esc(Sync.status() || 'Your tasks are backed up to your account.')}</p>
-      <div class="btns"><button class="btn ghost" id="signOut">Sign out</button></div></div>`;
+      <div class="btns"><button class="btn" id="signOut">Sign out</button></div></div>`;
   } else {
-    el.innerHTML = `<div class="acct"><h2>Account</h2>
+    el.innerHTML = `<div class="acct"><h2>ACCOUNT</h2>
       <p class="status">Sign in to sync between devices and play with a group.</p>
       <form id="authForm"><input id="email" type="email" placeholder="Email" autocomplete="email" required>
       <input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6">
-      <div class="btns" style="flex-basis:100%"><button data-k="in">Sign in</button><button class="btn ghost" data-k="up">Create account</button><button class="btn ghost" data-k="link">Email me a link</button></div></form>
+      <div class="btns" style="flex-basis:100%"><button class="btn solid" data-k="in">Sign in</button><button class="btn" data-k="up">Create account</button><button class="btn" data-k="link">Email me a link</button></div></form>
       <p class="status" id="authStatus">${Sync.authMsg()}</p></div>`;
   }
 }
@@ -317,6 +343,13 @@ document.addEventListener('submit', async e => {
     Sync.score(totals(), true);
     refreshGroup();
   }
+});
+// Desktop shortcut: N jumps to the new-task box.
+document.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (/INPUT|TEXTAREA|SELECT/.test(tag) || $('add').hidden) return;
+  e.preventDefault(); $('newTask').focus();
 });
 addEventListener('hashchange', () => {
   if (location.hash === '#group' || location.hash === '#mine') setView(location.hash.slice(1));
