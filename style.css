@@ -287,3 +287,25 @@ input[type=date]{color-scheme:dark}
   .panel{margin-bottom:calc(150px + env(safe-area-inset-bottom))}
 }
 @media (max-width:899px){.tabs button{flex:1 1 auto;letter-spacing:0;font-size:12.5px;padding-left:2px;padding-right:2px}}
+
+/* ---------- clarity: the haze follows how consistent you've been ---------- */
+:root{--fog:.5}
+.haze{opacity:calc(.35 + var(--fog) * .9)}
+.fog{position:absolute;inset:0;background:linear-gradient(180deg,rgba(236,150,95,0) 0%,rgba(236,150,95,.9) 60%);opacity:calc(var(--fog) * .55);transition:opacity 1.2s}
+.sun{opacity:calc(1 - var(--fog) * .45)}
+.beam{filter:opacity(calc(1.15 - var(--fog) * .7))}
+
+/* ---------- journey ---------- */
+body.walking .overall h1{font-size:72px}
+@media (min-width:900px){body.walking .overall h1{font-size:clamp(110px,10vw,170px)}}
+.walker{animation:walk 1.2s ease-in-out infinite}
+@keyframes walk{0%,100%{translate:0 0}50%{translate:0 -1.5px}}
+.lrow{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.bignum{font:500 26px var(--cond);color:#F7C873}
+.clarity{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:3px;margin:8px 0}
+.clarity .cl{height:40px;display:flex;align-items:flex-end}
+.clarity i{width:100%;background:#E8A86A}
+.clarity .now i{background:#FFD9B5}
+.yearmap{display:grid;grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin-top:8px}
+.yearmap i{aspect-ratio:1}
+body.walking .overall h1{line-height:1.08;margin-bottom:6px}
