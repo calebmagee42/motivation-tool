@@ -898,7 +898,7 @@ function togglePause(id) {
 // ---- sheets: new / edit / detail ----
 let sheetState = null;
 function openSheet(st) {
-  sheetState = st; $('sheet').hidden = false; document.body.classList.add('locked'); renderSheet();
+  sheetState = st; $('sheet').hidden = false; document.body.classList.add('locked'); renderSheet(); $('sheet').scrollTop = 0;
   setTimeout(() => { const f = $('sheet').querySelector('[autofocus]'); if (f && matchMedia('(hover: hover)').matches) f.focus(); }, 30);
 }
 function closeSheet() { sheetState = null; $('sheet').hidden = true; document.body.classList.remove('locked'); }
