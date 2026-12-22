@@ -803,8 +803,9 @@ function go(v, key, sub) {
   if (was === 'home' && v !== 'home') history.pushState({ omt: v }, '');
   saveUi(); render(); if (v !== 'home') $('view').scrollTop = 0;
 }
-function goHome() { if (history.state && history.state.omt) history.back(); else go('home'); }
-window.addEventListener('popstate', () => { if (sheetState) closeSheet(); if (ui.view !== 'home') { ui.view = 'home'; saveUi(); render(); } });
+let leaving = false;                                 // so a quick double tap on Sky can't go back twice and leave the app
+function goHome() { if (leaving) return; if (history.state && history.state.omt) { leaving = true; history.back(); setTimeout(() => { leaving = false; }, 600); } else go('home'); }
+window.addEventListener('popstate', () => { leaving = false; if (sheetState) closeSheet(); if (ui.view !== 'home') { ui.view = 'home'; saveUi(); render(); } });
 const toTop = () => { $('view').scrollTop = 0; };
 
 function settingsSheet() {
