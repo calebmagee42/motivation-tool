@@ -1,7 +1,7 @@
 // Organization motivation tool: a habit former.
 // Habits (daily / weekly / monthly; once, a target number, or set days) and one-time tasks,
-// grouped into categories (Mind, Body, Spirit + your own). Each category earns XP and levels up,
-// and shows as a monument on the skyline.
+// grouped into three categories (Mind, Body, Spirit) and your own subcategories under them.
+// Each category raises its monument out of the sand; the sky and land are drawn by world.js.
 // Data lives on this device and syncs to your account when signed in (see sync.js).
 'use strict';
 const STORE = 'omt-v1';        // same key as v1 so existing data migrates in place
@@ -26,17 +26,25 @@ const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const WD1 = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
-const PALETTE = ['#7FD8FF', '#FF8A3D', '#F7C873', '#B8F28A', '#FF8FB8', '#C9A7FF', '#9FE6D2'];
-const SHAPES = ['ring', 'pillar', 'spire', 'block', 'arch', 'obelisk'];
+const PALETTE = ['#9FE3EE', '#FFB45E', '#FFE7B0'];
+const ROOTS = ['mind', 'body', 'spirit'];
+const LIGHT = ['#9FE3EE', '#FFB45E', '#FFE7B0'];     // the light each category's buildings carry
+const LATIN = { mind: ['Mind', 'Mens'], body: ['Body', 'Corpus'], spirit: ['Spirit', 'Spiritus'] };
+const FULL = 33;                                     // category level at which its monument stands free; all three = full paradise
+const SUB_FULL = 10;                                 // level at which a subcategory's building stands free on its own
 const BASE_AT = '2026-01-01T00:00:00.000Z';
 const DEFAULT_CATS = [
   { id: 'mind', name: 'Mind', color: '#7FD8FF', shape: 'ring' },
   { id: 'body', name: 'Body', color: '#FF8A3D', shape: 'pillar' },
   { id: 'spirit', name: 'Spirit', color: '#F7C873', shape: 'spire' },
 ];
+// buildings a subcategory can have; the order matches world.js
+const KINDS = [['observatory', 'Observatory'], ['ziggurat', 'Ziggurat'], ['circle', 'Stone circle'], ['library', 'Library'], ['gate', 'Gate'], ['shrine', 'Tiered shrine'], ['armillary', 'Armillary'], ['aqueduct', 'Aqueduct'], ['lantern', 'Lantern shrine']];
+const OLD_SHAPES = { ring: 'armillary', pillar: 'gate', spire: 'shrine', block: 'ziggurat', arch: 'aqueduct', obelisk: 'lantern' };
+const kindOf = c => { const k = OLD_SHAPES[c.shape] || c.shape, i = KINDS.findIndex(x => x[0] === k); return i < 0 ? 1 : i; };
 
 // ---- saved data (v2) ----
-// cats:   [{id, name, color, shape, at, del}]
+// cats:   [{id, name, color, shape, parents:[rootId, rootId?], at, del}]  (mind, body and spirit have no parents)
 // habits: [{id, kind:'habit'|'task', name, cat, at, ts, del,
 //           habit: period:'day'|'week'|'month', mode:'once'|'count'|'days', target, days:[], start, pauses:[{from,to}]
 //           task:  done, doneDay, legacy}]
@@ -59,17 +67,30 @@ function migrate(o) {
 function load() { try { return migrate(JSON.parse(localStorage.getItem(STORE))); } catch (e) { return migrate(null); } }
 let db = load();
 function saveLocal() { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) {} }
-function save() { saveLocal(); if (window.Sync) Sync.changed(); }
+let hazeMemo = null;
+function save() { hazeMemo = null; saveLocal(); if (window.Sync) Sync.changed(); }
 
-let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits' };
+let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits', latin: true, motion: 'auto' };
 try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_STORE) || '{}') }; } catch (e) {}
 // older saved views map onto the new menu: Habits, Goals and Categories now live under Plan
 if (['habits', 'goals', 'cats'].includes(ui.view)) { ui.plan = ui.view; ui.view = 'plan'; }
-if (!['home', 'today', 'plan', 'progress'].includes(ui.view)) ui.view = 'home';
+ui.view = 'home';                                   // the app always opens on the sky
 const saveUi = () => { try { localStorage.setItem(UI_STORE, JSON.stringify(ui)); } catch (e) {} };
 
-const liveCats = () => db.cats.filter(c => !c.del);
-const cat = id => db.cats.find(c => c.id === id) || { id, name: 'Other', color: '#C38D69', shape: 'block' };
+const isRoot = c => ROOTS.includes(c.id);
+function rootsOf(id) {                               // which of the three a category feeds, as indexes
+  const i = ROOTS.indexOf(id); if (i >= 0) return [i];
+  const c = db.cats.find(x => x.id === id);
+  return ((c && c.parents) || []).map(p => ROOTS.indexOf(p)).filter(x => x >= 0).slice(0, 2);
+}
+function shown(c) {                                  // a category as it appears on screen
+  const rs = rootsOf(c.id), l = LATIN[c.id];
+  return { ...c, name: l && c.name === l[0] && ui.latin ? l[1] : c.name, color: rs.length ? LIGHT[rs[0]] : '#C38D69' };
+}
+const liveCats = () => db.cats.filter(c => !c.del).map(shown);
+const cat = id => { const c = db.cats.find(x => x.id === id); return c ? shown(c) : { id, name: 'Other', color: '#C38D69', shape: 'block' }; };
+const rootCats = () => ROOTS.map(cat);
+const subCats = () => liveCats().filter(c => !isRoot(c));
 const liveHabits = () => db.habits.filter(h => !h.del && h.kind === 'habit');
 const liveTasks = () => db.habits.filter(h => !h.del && h.kind === 'task');
 const liveGoals = () => (db.goals || []).filter(g => !g.del);
@@ -244,12 +265,47 @@ function catXp(id) {
 }
 const legacyXp = () => Object.values(db.legacy).reduce((a, n) => a + (n | 0), 0) * XP_CHECK;
 function totals() {
-  const lc = liveCats();
-  const cats = lc.map(c => { const xp = catXp(c.id); return { ...c, xp, lvl: Math.floor(xp / PER_LEVEL) + 1 }; });
+  const hz = haze(), lc = liveCats();
+  const cats = lc.map(c => { const xp = Math.max(0, catXp(c.id) - (hz.bankCat[c.id] | 0)); return { ...c, xp, lvl: Math.floor(xp / PER_LEVEL) + 1 }; });
   const orphan = db.habits.filter(h => !lc.some(c => c.id === h.cat)).reduce((a, h) => a + (h.kind === 'habit' ? habitXp(h) : (h.done && !h.legacy && !h.del ? XP_CHECK : 0)), 0);
   const orphanGoals = liveGoals().filter(g => !lc.some(c => c.id === g.cat)).reduce((a, g) => a + goalXp(g), 0);
   const pts = cats.reduce((a, c) => a + c.xp, 0) + legacyXp() + orphan + orphanGoals;
-  return { pts, lvl: Math.floor(pts / PER_LEVEL) + 1, cats };
+  // a subcategory's XP counts toward its parent, split evenly if it has two
+  const roots = ROOTS.map((id, i) => {
+    let xp = 0;
+    for (const c of cats) { const rs = rootsOf(c.id); if (rs.includes(i)) xp += c.xp / rs.length; }
+    xp = Math.round(xp);
+    return { ...cat(id), xp, lvl: Math.floor(xp / PER_LEVEL) + 1 };
+  });
+  return { pts, lvl: Math.floor(pts / PER_LEVEL) + 1, cats, roots };
+}
+// ---- haze ----
+// Two missed days in a row (habits were due, nothing got done) bring the haze in. Each missed day adds
+// 2 check-ins to clear it, up to 12. XP earned in the haze is held back and lands when it clears.
+function haze() {
+  if (hazeMemo && hazeMemo.day === today()) return hazeMemo;
+  const out = { day: today(), left: 0, need: 0, amount: 0, bank: 0, bankCat: {} };
+  let run = 0, from = null;
+  for (let d = pday(firstDay()); d <= now(); d = addDays(d, 1)) {
+    const k = dstr(d), n = doneOn(k);
+    if (n) {
+      run = 0;
+      if (out.left) { out.left = Math.max(0, out.left - n); if (!out.left) { out.need = 0; from = null; } }
+    } else if (k !== today() && dayScore(k) === 0) {
+      run++;
+      if (run >= 2) { out.left = Math.min(12, out.left + (run === 2 ? 4 : 2)); out.need = Math.max(out.need, out.left); from = from || k; }
+    }
+  }
+  if (out.left) {
+    out.amount = Math.min(1, 0.45 + out.need * 0.046) * out.left / out.need;
+    for (const h of db.habits) {
+      let xp = 0;
+      if (h.kind === 'habit') { for (const [k, c] of Object.entries(db.checks[h.id] || {})) if (k > from && c.n > 0) xp += Math.min(c.n, dayCap(h)) * XP_CHECK; }
+      else if (h.done && !h.legacy && !h.del && h.doneDay > from) xp += XP_CHECK;
+      if (xp) { out.bankCat[h.cat] = (out.bankCat[h.cat] | 0) + xp; out.bank += xp; }
+    }
+  }
+  return (hazeMemo = out);
 }
 // things finished on a day: habit check-ins, tasks, and old-version tasks
 function doneOn(day) {
@@ -265,45 +321,6 @@ function dayStreak() {
   if (!doneOn(dstr(d))) d = addDays(d, -1);
   while (doneOn(dstr(d)) > 0 && s < 5000) { s++; d = addDays(d, -1); }
   return s;
-}
-
-// ---- skyline ----
-function monument(c, x, groundY, lvl) {
-  const h = 70 + Math.min(lvl - 1, 22) * 7, col = esc(c.color);
-  const dark = '#8C3510', mid = '#A64418';
-  switch (c.shape) {
-    case 'ring': {
-      const r = 30 + Math.min(lvl, 20) * 0.9, cy = groundY - h + r;
-      return `<rect x="${x - r * 0.42}" y="${cy + r - 4}" width="${r * 0.84}" height="${groundY - cy - r + 4}" fill="${dark}"/>
-        <circle cx="${x}" cy="${cy}" r="${r}" fill="none" stroke="${mid}" stroke-width="${r * 0.3}"/>
-        <circle class="glow" cx="${x}" cy="${cy}" r="${r * 0.78}" fill="none" stroke="${col}" stroke-opacity=".6" stroke-width="2"/>`;
-    }
-    case 'pillar':
-      return `<rect x="${x - 24}" y="${groundY - h}" width="48" height="${h}" fill="${dark}"/><rect x="${x - 24}" y="${groundY - h}" width="48" height="8" fill="${mid}"/>
-        <rect class="glow" x="${x - 24}" y="${groundY - h + 22}" width="48" height="4" fill="${col}"/>`;
-    case 'spire':
-      return `<path d="M${x - 16} ${groundY} L${x - 6} ${groundY - h * 0.7} L${x} ${groundY - h} L${x + 6} ${groundY - h * 0.7} L${x + 16} ${groundY} Z" fill="${dark}"/>
-        <circle class="glow" cx="${x}" cy="${groundY - h - 2}" r="5" fill="${col}"/><circle class="glow" cx="${x}" cy="${groundY - h - 2}" r="15" fill="${col}" opacity=".28"/>`;
-    case 'arch':
-      return `<path d="M${x - 34} ${groundY} V${groundY - h + 34} A34 34 0 0 1 ${x + 34} ${groundY - h + 34} V${groundY} H${x + 20} V${groundY - h + 34} A20 20 0 0 0 ${x - 20} ${groundY - h + 34} V${groundY} Z" fill="${dark}"/>
-        <path class="glow" d="M${x - 20} ${groundY - h + 34} A20 20 0 0 1 ${x + 20} ${groundY - h + 34}" fill="none" stroke="${col}" stroke-width="2" stroke-opacity=".7"/>`;
-    case 'obelisk':
-      return `<path d="M${x - 11} ${groundY} V${groundY - h + 16} L${x} ${groundY - h} L${x + 11} ${groundY - h + 16} V${groundY} Z" fill="${dark}"/>
-        <rect class="glow" x="${x - 11}" y="${groundY - h + 30}" width="22" height="3" fill="${col}"/>`;
-    default: {
-      let win = '';
-      for (let i = 0; i < Math.min(lvl, 8); i++) win += `<rect class="glow" x="${x - 18 + (i % 3) * 14}" y="${groundY - h + 14 + Math.floor(i / 3) * 18}" width="7" height="9" fill="${col}" opacity=".8"/>`;
-      return `<rect x="${x - 30}" y="${groundY - h}" width="60" height="${h}" fill="${dark}"/>${win}`;
-    }
-  }
-}
-function renderSkyline(t) {
-  const W = 400, H = 300, G = 276, cs = t.cats.slice(0, 6), w = W / Math.max(cs.length, 1);
-  const body = cs.map((c, i) => monument(c, w * (i + 0.5), G, c.lvl)).join('');
-  $('skyline').innerHTML = `<g fill="#EC9256" opacity=".55"><rect x="6" y="150" width="22" height="150"/><rect x="372" y="130" width="24" height="170"/></g>${body}
-    <path d="M0 ${G - 6} Q ${W / 2} ${G - 22} ${W} ${G - 6} L${W} ${H} L0 ${H} Z" fill="#5E2209"/>`;
-  $('catChips').style.gridTemplateColumns = `repeat(${Math.max(cs.length, 1)}, minmax(0, 1fr))`;
-  $('catChips').innerHTML = cs.map(c => `<span><b style="color:${esc(c.color)}">${esc(c.name.toUpperCase())}</b> ${c.lvl}</span>`).join('');
 }
 
 // ---- the Long Walk: overall progress as a journey; each level is a landmark ----
@@ -335,10 +352,6 @@ function clarity() {
   if (days[13].v === 0) days[13].v = null;
   const vals = days.map(x => x.v).filter(v => v !== null);
   return { days, pct: vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 100) : null };
-}
-function applyClarity() {
-  const c = clarity().pct;
-  document.documentElement.style.setProperty('--fog', c === null ? 0.5 : (1 - c / 100).toFixed(2));
 }
 const bez = (t, p) => { const u = 1 - t; return [u * u * u * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t * t * t * p[3][0], u * u * u * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t * t * t * p[3][1]]; };
 // A journey is a path across the dunes with landmarks on it and a walker at your position.
@@ -408,13 +421,12 @@ function renderJourney(cfg) {
     <path class="ahead" d="${pathD(cfg.tTo, 1)}" fill="none" stroke="#FFD9B5" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="2 6"/>
     <path class="walked" d="${pathD(0, cfg.tTo)}" fill="none" stroke="#F7C873" stroke-width="2.5" stroke-linecap="round"/>
     ${marks}${fin}${label}${walkerSvg()}${sand}`;
-  $('catChips').innerHTML = '';
   placeWalker(cfg);
 }
 // walk the figure from where it was to where it is now, drawing the path behind it
 function placeWalker(cfg) {
   const svg = $('skyline'), w = svg.querySelector('.walker'), walked = svg.querySelector('.walked'), ahead = svg.querySelector('.ahead');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = isStill();
   let from = walkAnim.key === cfg.key && walkAnim.t !== null ? walkAnim.t : Math.max(0.01, cfg.tTo - 0.16);
   if (still || Math.abs(from - cfg.tTo) < 0.002) from = cfg.tTo;
   cancelAnimationFrame(walkAnim.raf);
@@ -440,31 +452,37 @@ function selectedJourney() {
   return g || null;
 }
 
-// ---- header ----
-function renderStats() {
-  const t = totals(), xp = t.pts % PER_LEVEL, st = dayStreak();
-  const walk = ui.view === 'progress' && ui.prog === 'journey';
-  document.body.classList.toggle('walking', walk);
-  const jg = walk ? selectedJourney() : null;
-  if (jg) {
-    const gp = goalProgress(jg), pc = reached(jg) ? 100 : Math.min(100, Math.round(gp.cur / gp.tgt * 100));
-    $('lvlLabel').textContent = `JOURNEY · ${cat(jg.cat).name.toUpperCase()}`;
-    $('lvl').textContent = `${pc}%`;
-    $('xpLine').innerHTML = `<span>${esc(jg.name)}</span><span>${reached(jg) ? 'Reached' : esc(jg.type === 'streak' ? `${gp.cur} of ${gp.tgt} in a row` : timeLeft(jg))}</span>`;
-  } else {
-    $('lvlLabel').textContent = walk ? 'THE LONG WALK' : 'LEVEL';
-    $('lvl').textContent = walk ? `Day ${walkDay()}` : pad2(t.lvl);
-    $('xpLine').innerHTML = walk
-      ? `<span>${t.pts} XP walked</span><span>${PER_LEVEL - xp} XP to ${esc(landmark(t.lvl + 1))}</span>`
-      : `<span>${xp} / ${PER_LEVEL} XP</span><span>${st ? plural(st, 'day') + ' in a row' : 'Start a streak today'}</span>`;
-  }
-  const d = new Date();
-  $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase() + (walk ? ` · LEVEL ${t.lvl}` : '');
-  if (walk) { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); }
-  else { walkAnim.key = null; renderSkyline(t); }
-  applyClarity();
-  return t;
+// ---- the world ----
+const deviceStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isStill = () => ui.motion === 'off' || (ui.motion !== 'on' && deviceStill());
+const VIEWS = ['today', 'plan', 'progress'];
+const TITLES = {
+  la: { menu: ['CARPE', 'CREA', 'CRESCE'], sun: { day: 'CARPE DIEM', week: 'CARPE SEPTIMANAM', month: 'CARPE MENSEM' }, done: 'DIEM CARPSISTI' },
+  en: { menu: ['SEIZE', 'PLAN', 'PROGRESS'], sun: { day: 'SEIZE THE DAY', week: 'SEIZE THE WEEK', month: 'SEIZE THE MONTH' }, done: 'DAY SEIZED' },
+};
+const words = () => ui.latin ? TITLES.la : TITLES.en;
+function todayTally() {
+  const items = [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, now()));
+  return { n: items.length, done: items.filter(h => doneFor(h, now())).length };
 }
+function worldState(t) {
+  const v = t.roots.map(r => r.xp / PER_LEVEL), part = v.map(x => Math.min(1, x / FULL)), x = (part[0] + part[1] + part[2]) / 3;
+  const rise = part.map(p => Math.pow(p, 0.85)), tl = todayTally(), hz = haze(), cl = clarity().pct;
+  const act = liveGoals().filter(g => !reached(g)), got = liveGoals().filter(reached).length;
+  const moon = act.length ? act.reduce((a, g) => { const p = goalProgress(g); return a + Math.min(1, p.cur / p.tgt); }, 0) / act.length : got ? 1 : 0;
+  const subs = t.cats.filter(c => !isRoot(c) && rootsOf(c.id).length).map(c => {
+    const rs = rootsOf(c.id);
+    // it rises with its parent, but can also rise by itself
+    return { type: kindOf(c), ra: rs[0], rb: rs[rs.length - 1], rise: Math.max(...rs.map(i => rise[i]), Math.pow(Math.min(1, c.xp / PER_LEVEL / SUB_FULL), 0.8)) };
+  });
+  return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, goals: got, haze: hz.amount,
+    values: [tl.n ? tl.done / tl.n : 0, Math.min(0.97, Math.max(0.08, moon)), (0.55 + 0.4 * (cl === null ? 0.4 : cl / 100)) * (1 - 0.6 * hz.amount)] };
+}
+function starList() {
+  const gs = liveGoals().filter(g => !reached(g));
+  return liveHabits().map(h => ({ cat: rootsOf(h.cat)[0] || 0, goal: gs.findIndex(g => (g.links || []).includes(h.id)), r: 1.6 + Math.min(1.5, streak(h) / 20) }));
+}
+const starNames = () => rootCats().map(c => c.name.toUpperCase());
 
 // ---- rows ----
 const CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1A0904" stroke-width="3.2" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
@@ -499,14 +517,21 @@ function habitRow(h) {
   return `<li class="${(h.period === 'day' ? doneToday : isMet) ? 'done' : ''}">${checkBox(h, state, col)}
     <button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(sub)}${gl}</small></button>${right}</li>`;
 }
-function dueToday(h) {
-  if (h.kind === 'task') return !h.done || h.doneDay === today();
-  if (isPaused(h)) return false;
-  const d = now();
+// is it on the list for a day, and is it finished for that day
+function dueOn(h, d) {
+  const k = dstr(d), isNow = k === today();
+  if (h.kind === 'task') return isNow ? (!h.done || h.doneDay === k) : false;
+  if (isPaused(h) || (!isNow && k < (h.start || '') && !units(h, k))) return false;
   if (h.mode === 'days') return scheduled(h, d);
   if (h.period === 'day') return true;
-  return !met(h, d) || units(h, today()) > 0;
+  return !met(h, d) || units(h, k) > 0;
 }
+const dueToday = h => dueOn(h, now());
+const doneFor = (h, d) => h.kind === 'task' ? h.done : units(h, dstr(d)) >= dayCap(h);
+const yesterday = () => dstr(addDays(now(), -1));
+let dayOff = 0;                                      // 0 = today, -1 = yesterday (the only past day you can still fill in)
+const listDay = () => addDays(now(), dayOff);
+
 function grouped(items, rowFn) {
   const out = [], lc = liveCats();
   for (const c of lc) {
@@ -520,50 +545,41 @@ function grouped(items, rowFn) {
 }
 
 // ---- views ----
-function viewToday() {
-  const scale = ui.scale;
-  let body = '', summary = '';
-  const all = liveHabits(), tasks = liveTasks();
-  if (scale === 'day') {
-    const items = [...all.filter(dueToday), ...tasks.filter(dueToday)];
-    const done = items.filter(h => h.kind === 'task' ? h.done : units(h, today()) >= dayCap(h)).length;
-    summary = items.length ? `${done} of ${items.length} done today` : '';
-    body = items.length ? grouped(items, habitRow) : emptyState();
-  } else if (scale === 'week') {
-    const [s] = range('week', now());
-    const head = `<div class="weekhead"><span></span>${WD1.map((l, i) => `<span class="${dstr(addDays(s, i)) === today() ? 'now' : ''}">${l}</span>`).join('')}</div>`;
-    const row = h => {
-      const col = esc(cat(h.cat).color);
-      const cells = Array.from({ length: 7 }, (_, i) => {
-        const d = addDays(s, i), k = dstr(d), u = units(h, k), sch = scheduled(h, d);
-        return `<i class="${k === today() ? 'now' : ''}" style="${u > 0 ? `background:${col};border-color:${col}` : sch && h.mode === 'days' ? 'border-color:rgba(255,180,120,.5)' : ''}"></i>`;
-      }).join('');
-      const cnt = count(h, now()), tg = target(h, now());
-      return `<li class="wk"><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${h.period === 'week' ? `${Math.min(cnt, tg)} of ${tg} this week` : esc(describe(h))}</small></button><span class="cells">${cells}</span></li>`;
-    };
-    const items = all.filter(h => h.period !== 'month' && !isPaused(h));
-    const wk = items.filter(h => h.period === 'week'), metN = wk.filter(h => met(h, now())).length;
-    summary = wk.length ? `${metN} of ${wk.length} weekly habits complete` : '';
-    body = items.length ? head + grouped(items, row) : emptyState('No daily or weekly habits yet.');
-  } else {
-    const [s, e] = range('month', now());
-    const row = h => {
-      const col = esc(cat(h.cat).color);
-      let pct, label;
-      if (h.period === 'month') { const c = count(h, now()), t = target(h, now()); pct = Math.min(1, c / t); label = `${Math.min(c, t)} of ${t} this month`; }
-      else {
-        let ok = 0, tot = 0;
-        for (let d = range(h.period, s)[0]; d <= now(); d = next(h.period, d)) { if (!started(h, d)) continue; tot++; if (met(h, d)) ok++; }
-        pct = tot ? ok / tot : 0; label = `${ok} of ${tot} ${h.period === 'day' ? 'days' : 'weeks'} so far`;
-      }
-      return `<li><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${label}</small></button>
-        <span class="mbar"><i style="width:${Math.round(pct * 100)}%;background:${col}"></i></span><span class="tag">${Math.round(pct * 100)}%</span></li>`;
-    };
-    const items = all.filter(h => !isPaused(h));
-    summary = `${e.toLocaleDateString(undefined, { month: 'long' })} · day ${now().getDate()} of ${e.getDate()}`;
-    body = items.length ? grouped(items, row) : emptyState('No habits yet.');
+const TICK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#2A0F07" stroke-width="2.2" aria-hidden="true"><path d="M3 8.5l3.4 3.4L13 4.6"/></svg>';
+const paint = rs => rs.length > 1 ? `linear-gradient(90deg,${LIGHT[rs[0]]} 50%,${LIGHT[rs[1]]} 50%)` : (LIGHT[rs[0]] || '#C38D69');
+function carpeRow(h) {
+  const d = listDay(), k = dstr(d), rs = rootsOf(h.cat), col = LIGHT[rs[0]] || '#C38D69', done = doneFor(h, d), task = h.kind === 'task';
+  const u = task ? 0 : units(h, k), cap = task ? 1 : dayCap(h), c = cat(h.cat), sub = isRoot(c) ? '' : c.name;
+  let extra = '', meta;
+  if (task) meta = done ? 'Task, done' : 'Task';
+  else {
+    const st = streak(h), cnt = count(h, d), tg = target(h, d);
+    meta = cap > 1 ? `${u} of ${cap}` : h.period !== 'day' ? `${Math.min(cnt, tg)} of ${tg} this ${h.period}` : st > 1 ? `${st} days in a row` : describe(h);
+    if (ui.scale === 'week') {
+      const s0 = weekStart(d); let got = 0;
+      extra = `<span class="wkdots">${WD1.map((l, i) => { const x = addDays(s0, i), on = units(h, dstr(x)) >= cap; got += on ? 1 : 0; return `<i class="${on ? 'on' : ''}${dstr(x) === today() ? ' now' : ''}${h.mode === 'days' && !scheduled(h, x) ? ' off' : ''}" style="--c:${col}">${l}</i>`; }).join('')}</span>`;
+      meta = h.period === 'week' ? `${Math.min(cnt, tg)} of ${tg} this week` : `${plural(got, 'day')} this week`;
+    } else if (ui.scale === 'month') {
+      const [ms] = range('month', d); let ok = 0, tot = 0;
+      if (h.period === 'month') { ok = Math.min(count(h, d), target(h, d)); tot = target(h, d); meta = `${ok} of ${tot} this month`; }
+      else { for (let x = range(h.period, ms)[0]; x <= d; x = next(h.period, x)) { if (!started(h, x) || (h.period === 'day' && dstr(x) < h.start)) continue; tot++; if (met(h, x)) ok++; } meta = `${ok} of ${tot} ${h.period === 'day' ? 'days' : 'weeks'} so far`; }
+      extra = `<span class="mobar"><i style="width:${tot ? Math.round(ok / tot * 100) : 0}%;background:${col}"></i></span>`;
+    }
   }
-  return `${summary ? `<p class="count">${esc(summary)}</p>` : ''}${body}`;
+  const gl = task ? [] : goalsFor(h).filter(g => !reached(g)).map(g => g.name);
+  const label = `${done ? 'Undo' : cap > 1 ? 'Add one' : 'Check off'}: ${h.name}`;
+  return `<li class="crow${done ? ' done' : ''}">
+    <button class="mark${task ? ' sq' : ''}" data-a="tog" data-id="${esc(h.id)}" aria-pressed="${done}" aria-label="${esc(label)}" style="--c:${col}"><i style="${done ? `background:${paint(rs)}` : ''}">${done ? TICK : u ? u : ''}</i></button>
+    <button class="cname" data-a="${task ? 'edit' : 'open'}" data-id="${esc(h.id)}"><b>${esc(h.name)}</b>${extra}<small>${esc([sub, meta].filter(Boolean).join(' · '))}</small>${gl.length ? `<small class="feeds">Counts toward ${esc(gl.join(', '))}</small>` : ''}</button></li>`;
+}
+function viewToday() {
+  const d = listDay(), day = ui.scale === 'day';
+  const items = day ? [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, d)) : liveHabits().filter(h => !isPaused(h) && (ui.scale === 'month' || h.period !== 'month'));
+  const nav = day ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : '';
+  if (!items.length) return nav + `<div class="empty center"><p>${!liveHabits().length && !liveTasks().length ? 'Nothing here yet. Add the first habit you want to keep.' : dayOff ? 'Nothing was due yesterday.' : day ? 'Nothing due today.' : 'No habits to show here.'}</p>${dayOff ? '' : '<button class="btn solid" data-a="new">Add a habit</button>'}</div>`;
+  const col = (title, its) => `<section class="ccol"><h3><span>${esc(title.toUpperCase())}</span><span>${its.length ? `${its.filter(h => doneFor(h, d)).length} of ${its.length}` : ''}</span></h3><ul>${its.map(carpeRow).join('') || '<li class="crow none">Nothing here today</li>'}</ul></section>`;
+  const other = items.filter(h => !rootsOf(h.cat).length);
+  return nav + `<div class="ccols">${rootCats().map((c, i) => col(c.name, items.filter(h => rootsOf(h.cat)[0] === i))).join('')}</div>${other.length ? `<div class="ccols">${col('Other', other)}</div>` : ''}`;
 }
 function emptyState(msg) {
   return `<div class="empty"><p>${esc(msg || 'Nothing due today.')}</p><button class="btn solid" data-a="new">Add a habit</button></div>`;
@@ -579,7 +595,7 @@ function viewHabits() {
   return `<div class="viewhead"><h2>Your habits</h2><span class="count">${all.length ? plural(all.length, 'habit') : ''}</span></div>
     ${all.length ? grouped(all, row) : emptyState('No habits yet.')}
     <div class="viewhead"><h2>One-time tasks</h2><span class="count">${open.length ? open.length + ' open' : ''}</span></div>
-    ${open.length || done.length ? `<ul class="list">${[...open, ...done].map(habitRow).join('')}</ul>` : '<p class="empty-line">No tasks. Add one with the + button.</p>'}
+    ${open.length || done.length ? `<ul class="list">${[...open, ...done].map(habitRow).join('')}</ul>` : '<p class="empty-line">No open tasks. Add one with the + at the top.</p>'}
 `;
 }
 function goalCard(g) {
@@ -602,40 +618,55 @@ function viewGoals() {
     ${act.length ? `<div class="goals">${act.map(goalCard).join('')}</div>` : `<div class="empty"><p>Set something to aim for. Goals can count up from your habits, follow a streak, or be a list of steps.</p><button class="btn solid" data-a="newgoal">Add a goal</button></div>`}
     ${done.length ? `<div class="viewhead"><h2>Reached</h2><span class="count">${done.length}</span></div><div class="goals">${done.map(goalCard).join('')}</div>` : ''}`;
 }
-const SHAPE_NAMES = { ring: 'Ring', pillar: 'Pillar', spire: 'Spire', block: 'Tower', arch: 'Arch', obelisk: 'Obelisk' };
+// small drawings of the buildings, for the picker
+const ICON = {
+  observatory: '<path d="M8 34h32v-9H8zM11 25a13 13 0 0 1 26 0z"/><path class="lt" d="M22 13h4v12h-4z"/>',
+  ziggurat: '<path d="M4 34h40v-7H4zM10 27h28v-7H10zM16 20h16v-6H16z"/><path class="lt" d="M21 11h6v3h-6z"/>',
+  circle: '<path d="M4 34h6V16H4zM13 34h5V14h-5zM30 34h5V14h-5zM38 34h6V16h-6zM12 11h24v4H12z"/><circle class="lt" cx="24" cy="29" r="3.5"/>',
+  library: '<path d="M4 34h40v-3H4zM24 6L4 15h40zM7 31h4V17H7zM15 31h4V17h-4zM29 31h4V17h-4zM37 31h4V17h-4z"/><path class="lt" d="M4 15h40v1.6H4z"/>',
+  gate: '<path d="M10 34h7l-1-22h-5zM31 34h7l-1-22h-5zM3 8h42v5H3zM9 17h30v3H9z"/><path class="lt" d="M10 13.6h28v1.6H10z"/>',
+  shrine: '<path d="M4 34h40v-3H4zM15 31h18v-5H15zM8 26h32v-3H8zM17 23h14v-4H17zM12 19h24v-3H12zM20 16h8v-4h-8z"/><circle class="lt" cx="24" cy="9" r="2.6"/>',
+  armillary: '<path d="M16 34h16v-4H16zM23 30h2v-4h-2z"/><g fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="24" cy="16" r="11"/><ellipse cx="24" cy="16" rx="4.5" ry="11"/><ellipse cx="24" cy="16" rx="11" ry="4"/></g><circle class="lt" cx="24" cy="16" r="3"/>',
+  aqueduct: '<path d="M3 34V12h42v22h-6v-8a4.5 4.5 0 0 0-9 0v8h-2v-8a4.5 4.5 0 0 0-9 0v8h-2v-8a4.5 4.5 0 0 0-9 0v8z"/><path class="lt" d="M3 9h42v2H3z"/>',
+  lantern: '<path d="M8 34h32v-3H8zM11 31h3V17h-3zM34 31h3V17h-3zM24 7L7 17h34z"/><circle class="lt" cx="24" cy="25" r="4"/>',
+};
+const icon = (i, col) => `<svg class="bicon" viewBox="0 0 48 38" style="--c:${col}" aria-hidden="true">${ICON[KINDS[i][0]]}</svg>`;
 function viewCats(t) {
-  const cards = t.cats.map(c => {
-    const hs = liveHabits().filter(h => h.cat === c.id).length, gs = liveGoals().filter(g => g.cat === c.id && !reached(g)).length, r = c.xp % PER_LEVEL;
-    return `<button class="catrow" data-a="editcat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">
-      <svg class="catshape" viewBox="0 0 80 110" aria-hidden="true">${monument({ ...c, color: c.color }, 40, 104, Math.min(c.lvl, 4))}</svg>
-      <span class="catinfo"><span class="lab" style="color:${esc(c.color)}">${esc(c.name.toUpperCase())} · LEVEL ${c.lvl}</span>
-        <span class="bar"><i style="width:${r}%;background:${esc(c.color)}"></i></span>
-        <small>${c.xp} XP · ${plural(hs, 'habit')}${gs ? ' · ' + plural(gs, 'goal') : ''} · ${esc(SHAPE_NAMES[c.shape] || 'Tower')}</small></span>
-      <span class="tag">Edit</span></button>`;
-  }).join('');
-  return `<p class="empty-line">${t.cats.length} ${t.cats.length === 1 ? 'category' : 'categories'}. Each one earns its own XP and grows its own monument on your skyline.</p>
-    <div class="catrows">${cards}</div>`;
+  const subs = t.cats.filter(c => !isRoot(c)), lost = subs.filter(c => !rootsOf(c.id).length);
+  const row = c => { const n = db.habits.filter(h => !h.del && h.cat === c.id).length, rs = rootsOf(c.id);
+    return `<button class="subrow" data-a="editcat" data-id="${esc(c.id)}">${icon(kindOf(c), c.color)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${plural(n, 'habit')}${rs.length > 1 ? ` · shared with ${esc(rootCats()[rs[1]].name)}` : ''}</small></span><span class="tag">Edit</span></button>`; };
+  return `${lost.length ? `<div class="rootcard need"><p>${lost.length === 1 ? 'This category needs' : 'These categories need'} a home. Open ${lost.length === 1 ? 'it' : 'each one'} and choose which of the three it belongs to.</p>${lost.map(row).join('')}</div>` : ''}
+    ${t.roots.map((c, i) => { const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
+      return `<div class="rootcard" style="--c:${c.color}"><div class="roothead"><h3>${esc(c.name.toUpperCase())}</h3><span>Level ${c.lvl}</span></div>
+        <span class="bar"><i style="width:${free}%;background:${c.color}"></i></span><small>${free >= 100 ? 'Its monument stands free' : `Its monument is ${free}% out of the sand`} · ${c.xp} XP</small>
+        ${subs.filter(x => rootsOf(x.id)[0] === i).map(row).join('')}
+        <button class="addsub" data-a="newcat" data-id="${c.id}">+ Add a subcategory</button></div>`; }).join('')}`;
 }
+function parentPick(sel, field) {
+  return `<div class="chips">${rootCats().map(c => `<button type="button" class="chip${sel.includes(c.id) ? ' on' : ''}" data-f="${field}" data-v="${c.id}" aria-pressed="${sel.includes(c.id)}" style="--c:${c.color}"><i></i>${esc(c.name)}</button>`).join('')}</div>`;
+}
+const flip = (sel, v) => sel.includes(v) ? sel.filter(x => x !== v) : [...sel, v].slice(-2);
 function catSheet(s) {
-  const c = s.id ? db.cats.find(x => x.id === s.id) : null, f = s.f;
-  const shapes = SHAPES.map(sh => `<button type="button" class="shapebtn${f.shape === sh ? ' on' : ''}" data-f="cshape" data-v="${sh}" aria-pressed="${f.shape === sh}"><svg viewBox="0 0 80 110" aria-hidden="true">${monument({ shape: sh, color: f.color }, 40, 104, 3)}</svg><span>${SHAPE_NAMES[sh]}</span></button>`).join('');
+  const c = s.id ? db.cats.find(x => x.id === s.id) : null, f = s.f, col = LIGHT[ROOTS.indexOf(f.parents[0])] || '#FFB45E';
   const used = c ? db.habits.filter(h => !h.del && h.cat === c.id).length + liveGoals().filter(g => g.cat === c.id).length : 0;
   $('sheetInner').innerHTML = `<form id="catForm" novalidate>
-    <div class="sheethead"><h2 id="sheetTitle">${c ? 'Edit category' : 'New category'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
-    <label class="field"><span class="lab">NAME</span><input id="cName" value="${esc(f.name)}" maxlength="20" placeholder="e.g. Work, Money, Family" autofocus autocomplete="off"></label>
-    <p class="lab">COLOUR</p><div class="swatches">${PALETTE.map(p => `<button type="button" class="swatch${f.color === p ? ' on' : ''}" data-f="ccolor" data-v="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div>
-    <p class="lab">MONUMENT</p><div class="shapes">${shapes}</div>
+    <div class="sheethead"><h2 id="sheetTitle">${c ? 'Edit subcategory' : 'New subcategory'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <label class="field"><span class="lab">NAME</span><input id="cName" value="${esc(f.name)}" maxlength="20" placeholder="e.g. Reading, Running, Family" autofocus autocomplete="off"></label>
+    <p class="lab">BELONGS TO</p>${parentPick(f.parents, 'cpar')}
+    <p class="empty-line">${f.parents.length > 1 ? 'Its XP is split evenly between the two.' : 'Pick one, or two to split its XP between them.'}</p>
+    <p class="lab">BUILDING</p><div class="kinds">${KINDS.map(([k, l], i) => `<button type="button" class="kind${f.shape === k ? ' on' : ''}" data-f="cshape" data-v="${k}" aria-pressed="${f.shape === k}">${icon(i, col)}<span>${l}</span></button>`).join('')}</div>
     <p class="formerr" id="formErr" role="alert"></p>
-    <button class="btn solid wide">${c ? 'SAVE' : 'ADD CATEGORY'}</button>
-    ${c && !DEFAULT_CATS.some(d => d.id === c.id) ? `<button type="button" class="btn" data-a="delcat" data-id="${esc(c.id)}" ${used ? 'disabled' : ''}>Remove category</button>${used ? `<p class="empty-line">To remove it, first move or delete the ${used} habits, tasks and goals in it.</p>` : ''}` : ''}
+    <button class="btn solid wide">${c ? 'SAVE' : 'ADD SUBCATEGORY'}</button>
+    ${c ? `<button type="button" class="btn" data-a="delcat" data-id="${esc(c.id)}" ${used ? 'disabled' : ''}>Remove subcategory</button>${used ? `<p class="empty-line">To remove it, first move or delete what's in it (${plural(used, 'item')}).</p>` : ''}` : ''}
   </form>`;
 }
 function saveCat() {
   const s = sheetState, f = s.f; f.name = $('cName').value;
   if (!f.name.trim()) { $('formErr').textContent = 'Give it a name.'; return; }
-  if (s.id) { const c = db.cats.find(x => x.id === s.id); Object.assign(c, { name: f.name.trim(), color: f.color, shape: f.shape, at: nowIso() }); }
-  else db.cats.push({ id: uid(), name: f.name.trim(), color: f.color, shape: f.shape, at: nowIso() });
-  save(); closeSheet(); render(); toast(s.id ? 'Saved.' : `Added ${f.name.trim()}. Its monument is on your skyline.`);
+  if (!f.parents.length) { $('formErr').textContent = 'Choose which category it belongs to.'; return; }
+  const v = { name: f.name.trim(), color: LIGHT[ROOTS.indexOf(f.parents[0])], shape: f.shape, parents: f.parents.slice(), at: nowIso() };
+  if (s.id) Object.assign(db.cats.find(x => x.id === s.id), v); else db.cats.push({ id: uid(), ...v });
+  save(); closeSheet(); render(); toast(s.id ? 'Saved.' : `${v.name} added. Its building is out there in the sand.`);
 }
 function journeyPicker(t) {
   const sel = selectedJourney() ? ui.journey : 'life', xp = t.pts % PER_LEVEL;
@@ -658,7 +689,8 @@ function goalJourneyPanel(g) {
 }
 function viewJourney(t) {
   const g = selectedJourney();
-  const head = `<p class="count">${liveGoals().length + 1} journeys · tap one to walk it</p>`;
+  const jg = g, pc = jg ? (reached(jg) ? 100 : Math.min(100, Math.round(goalProgress(jg).cur / goalProgress(jg).tgt * 100))) : 0;
+  const head = `<div class="walkbox"><div class="walkhead"><b>${jg ? `${pc}%` : `Day ${walkDay()}`}</b><span>${esc(jg ? jg.name : 'The Long Walk')}</span></div><svg class="skyline" id="skyline" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></div>`;
   if (g) return head + journeyPicker(t) + goalJourneyPanel(g);
   return head + journeyPicker(t) + lifePanel(t);
 }
@@ -679,30 +711,30 @@ function lifePanel(t) {
   const bestAny = Math.max(0, ...liveHabits().map(best));
   const passed = [];
   for (let L = Math.max(2, t.lvl - 2); L <= t.lvl; L++) passed.push(L);
-  const msg = cl.pct === null ? 'Add a daily habit and the sky starts to clear as you keep it.' : cl.pct >= 80 ? 'The haze is thin. Keep going and the light stays with you.' : cl.pct >= 50 ? 'Some haze. A few more days kept will clear it.' : 'The haze has rolled in. One habit today starts to clear it.';
+  const msg = cl.pct === null ? 'Add a daily habit and your star brightens as you keep it.' : cl.pct >= 80 ? 'Strong and steady.' : cl.pct >= 50 ? 'Getting there. A few more full days will lift it.' : 'One habit today starts to lift it.';
   return `<div><div class="lrow"><span class="lab">NEXT LANDMARK</span><span class="tag">${PER_LEVEL - xp} XP</span></div>
       <div class="gname" style="margin:4px 0 8px">Level ${t.lvl + 1} · ${esc(landmark(t.lvl + 1))}</div>
       <div class="bar big"><i style="width:${xp}%;background:#F7C873"></i></div>
       ${passed.length ? `<p class="empty-line" style="margin-top:8px">Behind you: ${passed.map(L => esc(landmark(L))).join(' · ')}</p>` : ''}</div>
     <div><div class="lrow"><span class="lab">CLARITY · LAST 14 DAYS</span><span class="bignum">${cl.pct === null ? '—' : cl.pct + '%'}</span></div>
-      <div class="clarity">${strip}</div><p class="empty-line">${esc(msg)} Clarity sets how thick the haze is across the whole app.</p></div>
+      <div class="clarity">${strip}</div><p class="empty-line">${esc(msg)} Clarity sets how bright your North Star shines.</p></div>
     <div><div class="lrow"><span class="lab">YOUR YEAR</span><span class="count">last 26 weeks</span></div><div class="yearmap">${cells}</div></div>
     <div class="stats3"><div><b>${checks}</b><small>Check-ins</small></div><div><b>${bestAny}</b><small>Best streak</small></div><div><b>${liveGoals().filter(reached).length}</b><small>Goals reached</small></div></div>`;
 }
 function viewProgress(t) {
   if (ui.prog === 'journey') return viewJourney(t);
   const xp = t.pts % PER_LEVEL;
-  const cats = t.cats.map(c => {
-    const r = c.xp % PER_LEVEL;
+  const cats = t.roots.map(c => {
+    const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
     return `<div class="catcard" style="border-color:${esc(c.color)}66"><div class="lab" style="color:${esc(c.color)}">${esc(c.name.toUpperCase())} · LEVEL ${c.lvl}</div>
-    <div class="bar"><i style="width:${r}%;background:${esc(c.color)}"></i></div><small>${c.xp} XP · ${PER_LEVEL - r} to level ${c.lvl + 1}</small></div>`;
+    <div class="bar"><i style="width:${free}%;background:${esc(c.color)}"></i></div><small>${free >= 100 ? 'Standing free' : `${free}% out of the sand`} · ${c.xp} XP</small></div>`;
   }).join('');
   const top = liveHabits().map(h => ({ h, s: streak(h) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 5);
   const rows = [];
   for (let i = 6; i >= 0; i--) { const d = addDays(now(), -i); rows.push({ l: d.toLocaleDateString(undefined, { weekday: 'narrow' }), n: doneOn(dstr(d)), now: !i }); }
   const mx = Math.max(1, ...rows.map(r => r.n));
   return `<p class="count">Level ${t.lvl} · ${t.pts} XP</p>
-    <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}. Every category's XP adds up to your overall level.</p>
+    <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}. Each monument stands free at level ${FULL}, and brings back its third of the land on the way.</p>
     <div class="catcards">${cats}</div>
     <div class="cards">
       <section class="card"><h3>LAST 7 DAYS</h3><div class="week">${rows.map(r => `<div class="b${r.now ? ' now' : ''}" title="${r.n} done"><div class="track"><div class="bar" style="height:${r.n / mx * 100}%"></div></div>${esc(r.l)}</div>`).join('')}</div></section>
@@ -710,57 +742,84 @@ function viewProgress(t) {
     </div>`;
 }
 
-// ---- main menu and sections ----
+// ---- sections ----
 const SECTIONS = {
-  today: { name: 'Today', subs: [['day', 'DAY'], ['week', 'WEEK'], ['month', 'MONTH']], key: 'scale' },
-  plan: { name: 'Plan', subs: [['habits', 'HABITS'], ['goals', 'GOALS'], ['cats', 'CATEGORIES']], key: 'plan' },
-  progress: { name: 'Progress', subs: [['skyline', 'SKYLINE'], ['journey', 'JOURNEYS']], key: 'prog' },
+  today: { subs: [['day', 'The day'], ['week', 'The week'], ['month', 'The month']], key: 'scale' },
+  plan: { subs: [['habits', 'Habits'], ['goals', 'Goals'], ['cats', 'Categories']], key: 'plan' },
+  progress: { subs: [['skyline', 'Skyline'], ['journey', 'Journeys']], key: 'prog' },
 };
-function newButton() {
-  if (ui.view === 'plan' && ui.plan === 'goals') return '<button class="btn solid newbtn" data-a="newgoal">+ NEW GOAL</button>';
-  if (ui.view === 'plan' && ui.plan === 'cats') return '<button class="btn solid newbtn" data-a="newcat">+ NEW CATEGORY</button>';
-  if (ui.view === 'progress') return ui.prog === 'journey' ? '<button class="btn newbtn" data-a="newgoal">+ NEW GOAL</button>' : '';
-  return '<button class="btn solid newbtn" data-a="new">+ NEW</button>';
-}
 function sectionHead() {
-  const sec = SECTIONS[ui.view], cur = ui[sec.key];
-  return `<div class="sechead"><button class="back" data-a="go" data-v="home">‹ MENU</button><h2>${esc(sec.name.toUpperCase())}</h2>${newButton()}</div>
-    <div class="subtabs" role="tablist" aria-label="${esc(sec.name)}">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>`;
+  const sec = SECTIONS[ui.view], cur = ui[sec.key], i = VIEWS.indexOf(ui.view), w = words(), hz = haze(), tl = todayTally();
+  let title = w.menu[i], line = '';
+  if (ui.view === 'today') {
+    const all = tl.n && tl.done === tl.n && ui.scale === 'day' && !dayOff;
+    title = all ? w.done : w.sun[ui.scale];
+    line = hz.left ? `${plural(hz.left, 'check-in')} to clear the haze${hz.bank ? ` · ${hz.bank} XP saved` : ''}` : all ? 'Everything is done. The day is yours.' : tl.n ? `${tl.done} of ${tl.n} done today` : '';
+  } else if (ui.view === 'plan') line = `${plural(liveHabits().length, 'habit')} · ${plural(liveGoals().filter(g => !reached(g)).length, 'goal')} in progress`;
+  else { const c = clarity().pct; line = `Level ${totals().lvl}${c === null ? '' : ` · clarity ${c}%`}`; }
+  const add = ui.view !== 'plan' ? '' : ui.plan === 'goals' ? '<button class="btn solid newbtn" data-a="newgoal">New goal</button>' : ui.plan === 'cats' ? '<button class="btn solid newbtn" data-a="newcat">New subcategory</button>' : '<button class="btn solid newbtn" data-a="new">New habit</button>';
+  return `<h1>${title}</h1><p class="sline">${esc(line)}</p>
+    <div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${add}`;
 }
-function viewHome(t) {
-  const items = [...liveHabits().filter(dueToday), ...liveTasks().filter(dueToday)];
-  const done = items.filter(h => h.kind === 'task' ? h.done : units(h, today()) >= dayCap(h)).length;
-  const cl = clarity().pct, act = liveGoals().filter(g => !reached(g));
-  const card = (v, title, big, sub, pct, subs, key) => `<div class="menucard">
-    <button class="menumain" data-a="go" data-v="${v}"><span class="lab">${title}</span><span class="menubig">${big}</span><span class="menusub">${sub}</span>
-      ${pct === null ? '' : `<span class="bar"><i style="width:${pct}%"></i></span>`}<span class="arrow" aria-hidden="true">›</span></button>
-    <div class="menulinks">${subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${key}" data-s="${s}">${l}</button>`).join('')}</div></div>`;
-  return `<div class="menu">
-    ${card('today', 'TODAY', items.length ? `${done} of ${items.length} done` : 'Nothing due', items.length ? (done === items.length ? 'All done. The light is yours.' : `${items.length - done} left today`) : 'Add a habit to get started', items.length ? Math.round(done / items.length * 100) : null, SECTIONS.today.subs, 'scale')}
-    ${card('plan', 'PLAN', `${plural(liveHabits().length, 'habit')} · ${plural(act.length, 'goal')}`, `${liveTasks().filter(x => !x.done).length} open tasks · ${t.cats.length} categories`, null, SECTIONS.plan.subs, 'plan')}
-    ${card('progress', 'PROGRESS', `Level ${t.lvl}`, `${t.pts} XP${cl === null ? '' : ` · clarity ${cl}%`} · Day ${walkDay()} of the Long Walk`, t.pts % PER_LEVEL, SECTIONS.progress.subs, 'prog')}
-  </div>`;
+function renderHome(t) {
+  const L = World.layout(), w = words(), tl = todayTally(), hz = haze(), cl = clarity().pct, act = liveGoals().filter(g => !reached(g)).length;
+  const lines = [tl.n ? `${tl.done} of ${tl.n} done` : 'Nothing due today', `${plural(liveHabits().length, 'habit')}, ${plural(act, 'goal')}`, cl === null ? `Day ${walkDay()}` : `Clarity ${cl}%`];
+  const at = [L.sun, L.moon, L.star];
+  $('home').innerHTML = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}</small>` : ''}</div>`
+    + VIEWS.map((v, i) => { const sec = SECTIONS[v], b = at[i], pos = L.wide ? `left:${b[0] - 150}px;top:${b[1] - b[2] * 1.45}px;width:300px;--drop:${L.doorY - b[1] + b[2] * 1.45}px` : `left:${b[0] - 56 * L.s}px;right:10px;top:${b[1] - 50 * L.s}px;--in:${112 * L.s}px`;
+      return `<div class="door" data-i="${i}" style="${pos}"><button class="dmain" data-a="go" data-v="${v}"><b>${w.menu[i]}</b><small>${esc(lines[i])}</small></button>
+        <div class="dsub">${sec.subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${sec.key}" data-s="${s}">${l}</button>`).join('')}</div></div>`; }).join('');
 }
 
 // ---- render ----
 const signedIn = () => !!(window.Sync && Sync.user());
+let booted = false;
 function render() {
-  const t = renderStats();
-  for (const b of document.querySelectorAll('#tabs [data-v]')) b.setAttribute('aria-current', b.dataset.v === ui.view ? 'page' : 'false');
-  let body;
-  if (ui.view === 'home') body = viewHome(t);
-  else if (ui.view === 'today') body = sectionHead() + viewToday();
-  else if (ui.view === 'plan') body = sectionHead() + (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits());
-  else body = sectionHead() + viewProgress(t);
-  $('view').innerHTML = body;
-  $('account').hidden = ui.view !== 'home';   // account lives at the bottom of the main menu
+  hazeMemo = null;
+  const t = totals(), i = VIEWS.indexOf(ui.view), d = new Date(), L = World.layout();
+  document.body.dataset.view = ui.view;
+  document.body.classList.toggle('calm', isStill());
+  document.body.classList.toggle('wide', L.wide);
+  document.body.classList.toggle('flat', booted && !World.running());
+  document.documentElement.style.setProperty('--head', Math.round(L.head[1] + L.head[2] * 1.36 + 12 * L.s) + 'px');
+  $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase();
+  renderHome(t);
+  $('home').inert = i >= 0; $('section').inert = i < 0;
+  if (i >= 0) {
+    $('head').innerHTML = sectionHead();
+    $('view').className = ui.view;
+    $('view').innerHTML = `<div class="${ui.view === 'today' ? 'open' : 'glass'}">${ui.view === 'today' ? viewToday() : ui.view === 'plan' ? (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits()) : viewProgress(t)}</div>`;
+    if (ui.view === 'progress' && ui.prog === 'journey') { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); } else walkAnim.key = null;
+  }
+  if (!booted) { booted = true; World.boot({ state: worldState(t), habits: starList(), names: starNames(), focus: i, still: isStill(), onLayout: render }); }
+  else { World.update(worldState(t), starList(), starNames()); World.focus(i); }
   renderAccount();
   if (sheetState && (sheetState.type === 'detail' || sheetState.type === 'goal')) renderSheet();
 }
+// moving between the sky and a section; the phone's back button returns to the sky
+function go(v, key, sub) {
+  const was = ui.view;
+  ui.view = v; if (key) ui[key] = sub; if (v !== 'today' || was === 'home') dayOff = 0;
+  if (was === 'home' && v !== 'home') history.pushState({ omt: v }, '');
+  saveUi(); render(); if (v !== 'home') $('view').scrollTop = 0;
+}
+function goHome() { if (history.state && history.state.omt) history.back(); else go('home'); }
+window.addEventListener('popstate', () => { if (sheetState) closeSheet(); if (ui.view !== 'home') { ui.view = 'home'; saveUi(); render(); } });
+const toTop = () => { $('view').scrollTop = 0; };
 
-function renderAccount() {
-  const el = $('account');
-  $('acctLink').setAttribute('aria-label', signedIn() ? 'Account' : 'Sign in');
+function settingsSheet() {
+  $('sheetInner').innerHTML = `<div class="sheethead"><h2 id="sheetTitle">Settings</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <p class="lab">TITLES</p>${seg('latin', [['1', 'LATIN'], ['0', 'ENGLISH']], ui.latin ? '1' : '0')}
+    <p class="lab">MOTION</p>${seg('motion', [['auto', 'LIKE MY DEVICE'], ['on', 'ON'], ['off', 'OFF']], ui.motion)}
+    <p class="empty-line">${ui.motion === 'auto' && deviceStill() ? 'Your device asks apps for less motion, so the sky is holding still. Choose On to see it move.' : isStill() ? 'The sky holds still and changes happen at once.' : 'The sky moves, and sparks fly when you check things off.'}</p>
+    ${World.problem() ? `<p class="empty-line bad">${esc(World.problem())}</p>` : ''}
+    <section id="account" class="account"></section>`;
+  renderAccount(true);
+}
+function renderAccount(force) {
+  $('acctLink').setAttribute('aria-label', signedIn() ? 'Settings and account' : 'Settings and sign in');
+  const el = $('account'); if (!el) return;
+  if (!force && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // don't wipe what is being typed
   if (!window.Sync) { el.innerHTML = '<h2>ACCOUNT</h2><p class="status">Sign-in is unavailable while offline. Everything still saves on this device.</p>'; return; }
   const u = Sync.user();
   if (u) {
@@ -777,8 +836,9 @@ function renderAccount() {
 }
 
 // ---- toast ----
-let undoFn = null, toastT = null;
+let undoFn = null, toastT = null, toastWait = 0;
 function toast(msg, undo) {
+  if (toastWait) { const w = toastWait; toastWait = 0; $('toast').hidden = true; clearTimeout(toastT); toastT = setTimeout(() => toast(msg, undo), w); return; }   // let the spark land first
   $('toastMsg').textContent = msg;
   undoFn = undo || null;
   $('undo').hidden = !undo;
@@ -795,28 +855,31 @@ function setUnits(h, day, n) {
 }
 function toggle(id) {
   const h = db.habits.find(x => x.id === id); if (!h) return;
-  const before = totals();
+  const before = totals(), hz0 = haze();
   let bonus = false;
   if (h.kind === 'task') {
     h.done = !h.done; h.doneDay = h.done ? today() : null; h.legacy = false; h.at = nowIso();
   } else {
-    const td = today(), u = units(h, td), cap = dayCap(h), wasMet = met(h, now());
+    const td = dstr(listDay()), u = units(h, td), cap = dayCap(h), wasMet = met(h, listDay());
     setUnits(h, td, u < cap ? u + 1 : 0);
-    bonus = u < cap && !wasMet && met(h, now()) && h.period !== 'day' && h.mode !== 'once';
+    if (u < cap && td < (h.start || td)) { h.start = td; h.at = nowIso(); }
+    bonus = u < cap && !wasMet && met(h, listDay()) && h.period !== 'day' && h.mode !== 'once';
   }
   const newly = checkGoals();
   save();
   const after = totals(), gained = after.pts - before.pts, c = cat(h.cat);
-  if (newly.length) { toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP`); pop(); render(); return; }
-  const fed = h.kind === 'habit' && units(h, today()) > 0 ? goalsFor(h).filter(g => g.type === 'count' && !reached(g)) : [];
+  const hz1 = haze();
+  if (newly.length) { toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP. A new building rises in the city.`); render(); return; }
+  if (hz0.left && !hz1.left) { toast(gained > 0 ? `The haze has cleared. +${gained} XP landed.` : 'The haze has cleared.'); render(); return; }
+  if (hz1.left) { if (hz1.left < hz0.left) toast(`${plural(hz1.left, 'check-in')} until the haze clears · ${hz1.bank} XP saved`); render(); return; }
+  const fed = h.kind === 'habit' && units(h, dstr(listDay())) > 0 ? goalsFor(h).filter(g => g.type === 'count' && !reached(g)) : [];
   const bc = before.cats.find(x => x.id === c.id), ac = after.cats.find(x => x.id === c.id);
-  if (after.lvl > before.lvl) { toast(`Level up. You're level ${after.lvl}.`); pop(); }
+  if (after.lvl > before.lvl) toast(`Level up. You're level ${after.lvl}.`);
   else if (ac && bc && ac.lvl > bc.lvl) toast(`${c.name} reached level ${ac.lvl}.`);
   else if (gained > 0 && fed.length) { const g = fed[0], p = goalProgress(g); toast(`+${gained} XP · +1 toward ${g.name} · ${p.cur} of ${p.tgt}`); }
   else if (gained > 0) toast(`+${gained} XP · ${c.name}${bonus ? ` · ${h.period} complete` : ''}${h.kind === 'habit' && streak(h) > 1 ? ` · ${plural(streak(h), unitWord(h))} in a row` : ''}`);
   render();
 }
-function pop() { const b = $('lvl'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
 function remove(id) {
   const h = db.habits.find(x => x.id === id); if (!h) return;
   h.del = true; h.at = nowIso(); save(); closeSheet(); render();
@@ -840,13 +903,13 @@ function openSheet(st) {
 }
 function closeSheet() { sheetState = null; $('sheet').hidden = true; document.body.classList.remove('locked'); }
 function blankForm(kind) {
-  return { kind: kind || 'habit', name: '', cat: liveCats()[0] ? liveCats()[0].id : 'mind', period: 'day', mode: 'once', target: 3, days: [], newCat: false, catName: '', catColor: PALETTE[3],
+  return { kind: kind || 'habit', name: '', cat: liveCats()[0] ? liveCats()[0].id : 'mind', period: 'day', mode: 'once', target: 3, days: [], newCat: false, catName: '', catPar: ['mind'],
     goals: [], gtype: 'count', gtarget: 20, unit: '', deadline: '', links: [], steps: [], stepName: '', stepDue: '' };
 }
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'settings') settingsSheet(); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -854,9 +917,9 @@ function seg(name, opts, val) {
 function renderForm(s) {
   const f = s.f, edit = !!s.id;
   const catChips = liveCats().map(c => `<button type="button" class="chip${f.cat === c.id && !f.newCat ? ' on' : ''}" data-f="cat" data-v="${esc(c.id)}" style="--c:${esc(c.color)}"><i></i>${esc(c.name)}</button>`).join('')
-    + `<button type="button" class="chip dashed${f.newCat ? ' on' : ''}" data-f="newCat" data-v="1">+ New category</button>`;
-  const newCat = f.newCat ? `<div class="newcat"><input id="fCatName" placeholder="Category name, e.g. Work" maxlength="20" value="${esc(f.catName)}" aria-label="New category name">
-      <div class="swatches">${PALETTE.map(p => `<button type="button" class="swatch${f.catColor === p ? ' on' : ''}" data-f="catColor" data-v="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div></div>` : '';
+    + `<button type="button" class="chip dashed${f.newCat ? ' on' : ''}" data-f="newCat" data-v="1">+ New subcategory</button>`;
+  const newCat = f.newCat ? `<div class="newcat"><input id="fCatName" placeholder="Name, e.g. Reading" maxlength="20" value="${esc(f.catName)}" aria-label="New subcategory name">
+      <p class="lab">BELONGS TO (ONE OR TWO)</p>${parentPick(f.catPar, 'catPar')}</div>` : '';
   let how = '';
   if (f.kind === 'habit') {
     const per = f.period;
@@ -924,7 +987,7 @@ function formClick(btn) {
   if (k === 'kind') f.kind = v;
   else if (k === 'cat') { f.cat = v; f.newCat = false; }
   else if (k === 'newCat') f.newCat = true;
-  else if (k === 'catColor') f.catColor = v;
+  else if (k === 'catPar') f.catPar = flip(f.catPar, v);
   else if (k === 'period') { f.period = v; f.days = []; if (v === 'day' && f.mode === 'days') f.mode = 'once'; }
   else if (k === 'mode') f.mode = v;
   else if (k === 'target') f.target = Math.max(1, Math.min(99, f.target + Number(v)));
@@ -952,9 +1015,9 @@ function submitForm() {
   }
   let catId = f.cat;
   if (f.newCat) {
-    const nm = f.catName.trim(); if (!nm) return err('Name the new category, or pick one above.');
-    const n = db.cats.length;
-    const c = { id: uid(), name: nm, color: f.catColor, shape: SHAPES[3 + ((n - 3) % 3 + 3) % 3], at: nowIso() };
+    const nm = f.catName.trim(); if (!nm) return err('Name the new subcategory, or pick one above.');
+    if (!f.catPar.length) return err('Choose which category the new one belongs to.');
+    const c = { id: uid(), name: nm, color: LIGHT[ROOTS.indexOf(f.catPar[0])], shape: KINDS[subCats().length % KINDS.length][0], parents: f.catPar.slice(), at: nowIso() };
     db.cats.push(c); catId = c.id;
   }
   if (f.kind === 'goal') return saveGoal(s, f, catId);
@@ -969,7 +1032,7 @@ function submitForm() {
     if (f.kind === 'habit') Object.assign(h, { period: f.period, mode: f.mode, target: f.target, days: f.days.slice().sort((a, b) => a - b), start: today(), pauses: [] });
     else Object.assign(h, { done: false, doneDay: null });
     db.habits.push(h); linkGoals(h.id, f.goals); save(); closeSheet();
-    if (ui.view === 'home' || ui.view === 'progress') { ui.view = 'today'; ui.scale = 'day'; } saveUi(); render();
+    render();
     toast(f.kind === 'task' ? 'Task added.' : `Habit added: ${describe(h).toLowerCase()}.`);
   }
 }
@@ -988,7 +1051,7 @@ function saveGoal(s, f, catId) {
   if (s.id) { g = db.goals.find(x => x.id === s.id); Object.assign(g, fields); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; }
   else { g = { id: uid(), ...fields, manual: {}, start: today(), doneAt: null }; db.goals.push(g); }
   const newly = checkGoals();
-  save(); closeSheet(); if (!(ui.view === 'progress' && ui.prog === 'journey')) { ui.view = 'plan'; ui.plan = 'goals'; } saveUi(); render();
+  save(); closeSheet(); render();
   toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : s.id ? 'Saved.' : 'Goal added.');
 }
 function renderGoal(s) {
@@ -1025,22 +1088,28 @@ function renderDetail(s) {
   for (const d of eachDay(ms, me)) {
     const k = dstr(d), u = units(h, k), fut = d > now(), sch = scheduled(h, d);
     const cls = u >= dayCap(h) ? 'on' : u > 0 ? 'part' : fut ? 'fut' : (sch && (h.mode === 'days' || h.period === 'day') && k >= (h.start || '')) ? 'miss' : '';
-    cells += `<button type="button" class="cd ${cls}${k === today() ? ' now' : ''}" data-a="day" data-d="${k}" ${fut ? 'disabled' : ''} aria-label="${esc(d.toLocaleDateString())}${u ? ', done' : ''}">${d.getDate()}</button>`;
+    cells += `<button type="button" class="cd ${cls}${k === today() ? ' now' : ''}${k < yesterday() ? ' locked' : ''}" data-a="day" data-d="${k}" ${fut || k < yesterday() ? 'disabled' : ''} aria-label="${esc(d.toLocaleDateString())}${u ? ', done' : ''}">${d.getDate()}</button>`;
   }
+  let k30 = 0, n30 = 0;
+  for (let d = range(h.period, addDays(now(), -29))[0]; d <= now(); d = next(h.period, d)) { if (!started(h, d) || paused(h, d) || (h.period === 'day' && dstr(d) < h.start) || (range(h.period, d)[1] >= now() && !met(h, d))) continue; n30++; if (met(h, d)) k30++; }
+  const rs = rootsOf(h.cat), feeds = [...(isRoot(c) || !rs.length ? [] : [`your ${c.name} ${KINDS[kindOf(c)][1].toLowerCase()}`]), ...rs.map(i => rootCats()[i].name)];
   const pm = new Date(m.getFullYear(), m.getMonth() - 1, 1), nm = new Date(m.getFullYear(), m.getMonth() + 1, 1);
   $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${esc(describe(h).toUpperCase())}</div><h2 id="sheetTitle">${esc(h.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <div class="bigstreak"><b style="color:${col}">${st}</b><span>${esc((st === 1 ? unitWord(h) : unitWord(h) + 's').toUpperCase())} IN A ROW${isPaused(h) ? ' · PAUSED' : ''}</span></div>
-    <div class="stats3"><div><b>${b}</b><small>Best streak</small></div><div><b>${totalChecks(h)}</b><small>Times done</small></div><div><b>+${habitXp(h)}</b><small>${esc(c.name)} XP</small></div></div>
+    <div class="stats3"><div><b>${b}</b><small>Best streak</small></div><div><b>${totalChecks(h)}</b><small>Times done</small></div><div><b>+${habitXp(h)}</b><small>XP earned</small></div></div>
+    <div class="kept"><span>${n30 ? `Kept ${k30} of the last ${plural(n30, unitWord(h))}` : 'Your record starts with the first check-in'}</span><span class="bar"><i style="width:${n30 ? Math.round(k30 / n30 * 100) : 0}%;background:${col}"></i></span></div>
+    ${feeds.length ? `<p class="raises" style="--c:${col}">Raises ${esc(feeds.length > 2 ? `${feeds.slice(0, -1).join(', ')} and ${feeds[feeds.length - 1]}` : feeds.join(' and '))}</p>` : ''}
     <div class="calhead"><button type="button" class="mini" data-a="month" data-m="${pm.getFullYear()}-${pad2(pm.getMonth() + 1)}" aria-label="Previous month">‹</button>
       <span class="lab">${esc(m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }).toUpperCase())}</span>
       <button type="button" class="mini" data-a="month" data-m="${nm.getFullYear()}-${pad2(nm.getMonth() + 1)}" ${nm > now() ? 'disabled' : ''} aria-label="Next month">›</button></div>
     <div class="cal" style="--c:${col}"><span class="wd">M</span><span class="wd">T</span><span class="wd">W</span><span class="wd">T</span><span class="wd">F</span><span class="wd">S</span><span class="wd">S</span>${cells}</div>
-    <p class="empty-line">Tap a past day to fill in or clear a check-in you forgot.</p>
+    <p class="empty-line">You can still change today and yesterday. Earlier days are set in stone.</p>
     ${goalsFor(h).length ? `<p class="lab">FEEDS ${goalsFor(h).length > 1 ? 'THESE GOALS' : 'THIS GOAL'}</p><div class="chips">${goalsFor(h).map(g => `<button type="button" class="chip" data-a="goal" data-id="${esc(g.id)}" style="--c:${esc(cat(g.cat).color)}"><i></i>${esc(g.name)}${reached(g) ? ' ✓' : ` · ${goalProgress(g).cur}/${goalProgress(g).tgt}`}</button>`).join('')}</div>` : ''}
     <div class="btns end"><button type="button" class="btn" data-a="delete" data-id="${esc(h.id)}">Delete</button><button type="button" class="btn" data-a="pause" data-id="${esc(h.id)}">${isPaused(h) ? 'Resume' : 'Pause'}</button><button type="button" class="btn solid" data-a="edit" data-id="${esc(h.id)}">Edit</button></div>`;
 }
 function toggleDay(id, day) {
   const h = db.habits.find(x => x.id === id); if (!h) return;
+  if (day < yesterday() || day > today()) return;
   const u = units(h, day), cap = dayCap(h);
   setUnits(h, day, u < cap ? u + 1 : 0);
   if (u < cap && day < (h.start || day)) { h.start = day; h.at = nowIso(); }  // filling in days before the habit was added
@@ -1053,25 +1122,33 @@ function toggleDay(id, day) {
 document.addEventListener('click', e => {
   if (e.target.id === 'sheet') { closeSheet(); return; }
   if (e.target.id === 'signOut') { Sync.signOut(); return; }
-  if (e.target.closest('#acctLink')) { e.preventDefault(); ui.view = 'home'; saveUi(); render(); $('account').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  const b = e.target.closest('[data-a],[data-f],#tabs [data-v]');
+  if (e.target.closest('#acctLink')) { openSheet({ type: 'settings' }); return; }
+  if (e.target.closest('#back')) { goHome(); return; }
+  const b = e.target.closest('[data-a],[data-f]');
   if (!b) return;
   if (b.dataset.f && sheetState && sheetState.type === 'form') { e.preventDefault(); formClick(b); return; }
   if (b.dataset.f && sheetState && sheetState.type === 'cat') {
     e.preventDefault(); sheetState.f.name = $('cName').value;
-    if (b.dataset.f === 'ccolor') sheetState.f.color = b.dataset.v; else sheetState.f.shape = b.dataset.v;
-    catSheet(sheetState); return;
+    if (b.dataset.f === 'cpar') sheetState.f.parents = flip(sheetState.f.parents, b.dataset.v); else sheetState.f.shape = b.dataset.v;
+    const y = $('sheet').scrollTop; catSheet(sheetState); $('sheet').scrollTop = y; return;
   }
-  if (b.closest('#tabs') && b.dataset.v) { ui.view = b.dataset.v; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
-  if (b.dataset.a === 'go') { ui.view = b.dataset.v; if (b.dataset.k) ui[b.dataset.k] = b.dataset.s; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
-  if (b.dataset.a === 'sub') { ui[b.dataset.k] = b.dataset.s; saveUi(); render(); return; }
+  if (b.dataset.f && sheetState && sheetState.type === 'settings') {
+    if (b.dataset.f === 'latin') ui.latin = b.dataset.v === '1'; else { ui.motion = b.dataset.v; World.still(isStill()); }
+    saveUi(); render(); settingsSheet(); return;
+  }
+  if (b.dataset.a === 'go') { go(b.dataset.v, b.dataset.k, b.dataset.s); return; }
+  if (b.dataset.a === 'sub') { ui[b.dataset.k] = b.dataset.s; dayOff = 0; saveUi(); render(); toTop(); return; }
+  if (b.dataset.a === 'dayoff') { dayOff = Number(b.dataset.s); render(); return; }
   const a = b.dataset.a, id = b.dataset.id;
-  if (a === 'tog') toggle(id);
+  if (a === 'tog') {
+    const h = db.habits.find(x => x.id === id), box = b.getBoundingClientRect(), n = h ? (h.kind === 'task' ? +h.done : units(h, dstr(listDay()))) : 0;
+    toastWait = h && World.running() && !isStill() ? 1500 : 0;
+    toggle(id); toastWait = 0;
+    if (h && (h.kind === 'task' ? +h.done : units(h, dstr(listDay()))) > n) World.spark(box.left + box.width / 2, box.top + box.height / 2, rootsOf(h.cat));
+  }
   else if (a === 'open') { const h = db.habits.find(x => x.id === id); if (h && h.kind === 'habit') openSheet({ type: 'detail', id }); }
-  else if (a === 'scale') { ui.scale = b.dataset.s; saveUi(); render(); }
-  else if (a === 'prog') { ui.prog = b.dataset.s; saveUi(); render(); }
-  else if (a === 'journey') { ui.journey = id; saveUi(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-  else if (a === 'gjourney') { ui.view = 'progress'; ui.prog = 'journey'; ui.journey = id; saveUi(); closeSheet(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (a === 'journey') { ui.journey = id; saveUi(); render(); toTop(); }
+  else if (a === 'gjourney') { ui.journey = id; closeSheet(); go('progress', 'prog', 'journey'); }
   else if (a === 'new') openSheet({ type: 'form', f: blankForm() });
   else if (a === 'close') closeSheet();
   else if (a === 'edit') {
@@ -1082,8 +1159,8 @@ document.addEventListener('click', e => {
   else if (a === 'pause') togglePause(id);
   else if (a === 'day') toggleDay(sheetState.id, b.dataset.d);
   else if (a === 'month') { sheetState.month = b.dataset.m; renderSheet(); }
-  else if (a === 'newcat') { const n = db.cats.length; openSheet({ type: 'cat', f: { name: '', color: PALETTE[n % PALETTE.length], shape: SHAPES[n % SHAPES.length] } }); }
-  else if (a === 'editcat') { const c = db.cats.find(x => x.id === id); openSheet({ type: 'cat', id, f: { name: c.name, color: c.color, shape: c.shape || 'block' } }); }
+  else if (a === 'newcat') openSheet({ type: 'cat', f: { name: '', shape: KINDS[subCats().length % KINDS.length][0], parents: id ? [id] : [] } });
+  else if (a === 'editcat') { const c = db.cats.find(x => x.id === id); openSheet({ type: 'cat', id, f: { name: c.name, shape: KINDS[kindOf(c)][0], parents: (c.parents || []).slice() } }); }
   else if (a === 'newgoal') openSheet({ type: 'form', f: blankForm('goal') });
   else if (a === 'goal') {
     openSheet({ type: 'goal', id });
@@ -1102,7 +1179,6 @@ document.addEventListener('click', e => {
     if (!st.done && goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null;
     const newly = checkGoals(); save(); render();
     toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : st.done ? `+${XP_CHECK} XP · step done` : 'Step reopened.');
-    if (newly.length) pop();
   }
   else if (a === 'gedit') {
     const g = liveGoals().find(x => x.id === id);
@@ -1133,7 +1209,7 @@ document.addEventListener('submit', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && sheetState) { closeSheet(); return; }
+  if (e.key === 'Escape') { if (sheetState) closeSheet(); else if (ui.view !== 'home') goHome(); return; }
   if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || sheetState) return;
   const tag = (document.activeElement && document.activeElement.tagName) || '';
   if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
@@ -1148,5 +1224,8 @@ window.App = {
   authChanged() { render(); },
 };
 
+document.addEventListener('pointerover', e => { const d = e.target.closest && e.target.closest('.door'); for (let i = 0; i < 3; i++) World.hover(i, !!d && Number(d.dataset.i) === i); });
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => { World.still(isStill()); render(); });
+if (ui.view !== 'home') history.replaceState({ omt: null }, '');
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
