@@ -761,15 +761,28 @@ function sectionHead() {
   return `<h1>${title}</h1><p class="sline">${esc(line)}</p>
     <div class="tabrow"><div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${ui.view === 'today' && ui.scale === 'day' ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : ''}</div>${add}`;
 }
+let homeHtml = '';
 function renderHome(t) {
   const L = World.layout(), w = words(), tl = todayTally(), hz = haze(), cl = clarity().pct, act = liveGoals().filter(g => !reached(g)).length;
   const lines = [tl.n ? `${tl.done} of ${tl.n} done` : 'Nothing due today', `${plural(liveHabits().length, 'habit')}, ${plural(act, 'goal')}`, cl === null ? `Day ${walkDay()}` : `Clarity ${cl}%`];
   const at = [L.sun, L.moon, L.star];
-  $('home').innerHTML = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}</small>` : ''}</div>`
+  const html = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}</small>` : ''}</div>`
     + VIEWS.map((v, i) => { const sec = SECTIONS[v], b = at[i], pos = L.wide ? `left:${b[0] - 150}px;top:${b[1] - b[2] * 1.45}px;width:300px;--drop:${L.doorY - b[1] + b[2] * 1.45}px` : `left:${b[0] - 56 * L.s}px;right:10px;top:${b[1] - 50 * L.s}px;--in:${112 * L.s}px`;
       return `<div class="door" data-i="${i}" style="${pos}"><button class="dmain" data-a="go" data-v="${v}"><b>${w.menu[i]}</b><small>${esc(lines[i])}</small></button>
         <div class="dsub">${sec.subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${sec.key}" data-s="${s}">${l}</button>`).join('')}</div></div>`; }).join('');
+  if (html !== homeHtml) { homeHtml = html; $('home').innerHTML = html; }   // leave it alone when nothing changed
 }
+
+// a long list gets the whole height of the screen; re-measured whenever the list, the fonts or the window change
+let fitFor = '';
+function fitList() {
+  const vw = $('view'), box = vw.firstElementChild; if (!box || ui.view === 'home') return;
+  const key = [vw.className, box.offsetHeight, innerHeight, $('head').offsetHeight].join(); if (key === fitFor) return; fitFor = key;
+  const room = innerHeight - vw.getBoundingClientRect().top - innerHeight * (document.body.classList.contains('wide') ? 0.14 : 0.11);
+  document.body.classList.toggle('long', box.offsetHeight + 50 > room);
+}
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitList()); ro.observe($('view')); ro.observe($('head')); }
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitFor = ''; fitList(); });
 
 // ---- render ----
 const signedIn = () => !!(window.Sync && Sync.user());
@@ -781,6 +794,7 @@ function render() {
   document.body.classList.toggle('calm', isStill());
   document.body.classList.toggle('wide', L.wide);
   document.body.classList.toggle('flat', booted && !World.running());
+  document.documentElement.style.setProperty('--stars', Math.max(0.12, 1 - 1.1 * haze().amount).toFixed(2));
   document.documentElement.style.setProperty('--head', Math.round(L.head[1] + L.head[2] * 1.36 + 12 * L.s) + 'px');
   $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase();
   renderHome(t);
@@ -789,8 +803,7 @@ function render() {
     $('head').innerHTML = sectionHead();
     $('view').className = ui.view;
     $('view').innerHTML = `<div class="${ui.view === 'today' ? 'open' : 'glass'}">${ui.view === 'today' ? viewToday() : ui.view === 'plan' ? (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits()) : viewProgress(t)}</div>`;
-    // a long list gets the whole height of the screen; a short one leaves the land in view
-    document.body.classList.remove('long'); const vw = $('view'); document.body.classList.toggle('long', vw.scrollHeight > vw.clientHeight + 4);
+    fitList();
     if (ui.view === 'progress' && ui.prog === 'journey') { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); } else walkAnim.key = null;
   }
   if (!booted) { booted = true; World.boot({ state: worldState(t), habits: starList(), names: starNames(), focus: i, still: isStill(), onLayout: render }); }
@@ -802,12 +815,18 @@ function render() {
 function go(v, key, sub) {
   const was = ui.view;
   ui.view = v; if (key) ui[key] = sub; if (v !== 'today' || was === 'home') dayOff = 0;
-  if (was === 'home' && v !== 'home') history.pushState({ omt: v }, '');
-  saveUi(); render(); if (v !== 'home') $('view').scrollTop = 0;
+  if (was === 'home' && v !== 'home') { clearTimeout(tidy); if (!(history.state && history.state.omt)) history.pushState({ omt: v }, ''); }
+  render(); if (v !== 'home') $('view').scrollTop = 0;
+  setTimeout(saveUi, 1600);
 }
-let leaving = false;                                 // so a quick double tap on Sky can't go back twice and leave the app
-function goHome() { if (leaving) return; if (history.state && history.state.omt) { leaving = true; history.back(); setTimeout(() => { leaving = false; }, 600); } else go('home'); }
-window.addEventListener('popstate', () => { leaving = false; if (sheetState) closeSheet(); if (ui.view !== 'home') { ui.view = 'home'; saveUi(); render(); } });
+// The move starts at once; the browser's own history is tidied up after it, because that costs a frame or two.
+let tidy = 0, quiet = false;
+function goHome() {
+  if (ui.view === 'home') return;
+  go('home');
+  clearTimeout(tidy); tidy = setTimeout(() => { if (ui.view === 'home' && history.state && history.state.omt) { quiet = true; history.back(); } }, 1900);
+}
+window.addEventListener('popstate', () => { if (quiet) { quiet = false; return; } clearTimeout(tidy); if (sheetState) closeSheet(); if (ui.view !== 'home') go('home'); });
 const toTop = () => { $('view').scrollTop = 0; };
 
 function settingsSheet() {
@@ -816,7 +835,7 @@ function settingsSheet() {
     <p class="lab">MOTION</p>${seg('motion', [['auto', 'LIKE MY DEVICE'], ['on', 'ON'], ['off', 'OFF']], ui.motion)}
     <p class="empty-line">${ui.motion === 'auto' && deviceStill() ? 'Your device asks apps for less motion, so the sky is holding still. Choose On to see it move.' : isStill() ? 'The sky holds still and changes happen at once.' : 'The sky moves, and sparks fly when you check things off.'}</p>
     ${World.problem() ? `<p class="empty-line bad">${esc(World.problem())}</p>` : ''}
-    ${World.fps() ? `<p class="empty-line">Last move ran at about ${World.fps()} frames a second, at ${Math.round(World.quality().all * 100)}% sharpness.</p>` : ''}
+    ${World.fps() ? `<p class="empty-line">Last move: ${World.fps()} frames a second, longest gap ${World.worst()} ms, ${Math.round(World.quality().all * 100)}% sharpness.</p>` : ''}
     <section id="account" class="account"></section>`;
   renderAccount(true);
 }

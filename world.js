@@ -380,6 +380,14 @@ void main(){ vec2 uv=gl_FragCoord.xy/uR+vec2(0.,uUp), st=(uTo-uv)/20.; float o=0
 const HUB_COPY = `precision highp float; uniform sampler2D uA, uN; uniform vec2 uR, uQ; uniform float uG;
 void main(){ vec3 c=texture2D(uA,min(gl_FragCoord.xy/uR*uQ,uQ-.75/uR)).rgb; float g=texture2D(uN,(mod(gl_FragCoord.xy+uG*vec2(37.,17.),256.)+.5)/256.).g; gl_FragColor=vec4(c+(g-.5)*.026,1.); }`;
 
+/* constellation lines and stars, drawn as small quads over the finished sky */
+const HUB_LINES = [`attribute vec4 aP; attribute vec4 aQ; attribute vec4 aC; uniform vec2 uS, uO; varying vec4 q, c; varying vec2 w; void main(){ q=aQ; c=aC; w=aP.xy; vec2 p=aP.xy+uO; gl_Position=vec4(p.x/uS.x*2.-1.,1.-p.y/uS.y*2.,0.,1.); }`,
+`precision highp float; varying vec4 q, c; varying vec2 w; uniform float uA, uPx; uniform vec4 uH[6];
+void main(){ float a=c.a*uA, e=.6/uPx;
+  if(q.z<1.5){ a*=smoothstep(q.w+e,max(0.,q.w-e),abs(q.x)); if(q.z>.5){ float d=mod(q.y,9.); a*=smoothstep(0.,e,d)*smoothstep(2.+e,2.,d); } for(int i=0;i<6;i++) if(uH[i].z>0.) a*=smoothstep(.62,1.,length((w-uH[i].xy)/uH[i].zw)); }
+  else { float r=length(q.xy); a*=q.z<2.5?max(0.,1.-r):smoothstep(1.+e/q.w,1.-e/q.w,r); }
+  gl_FragColor=vec4(c.rgb,a); }`];
+
 function startHub(canvas, cfg){
   const gl=canvas.getContext('webgl',{antialias:false,alpha:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl) return null;
@@ -387,9 +395,10 @@ function startHub(canvas, cfg){
   const K=Math.min(window.devicePixelRatio||1,cfg.maxK||1.25);
   canvas.width=Math.round(W*K); canvas.height=Math.round(H*K);
   const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-  const mk=(fs)=>{ const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)||'shader'); gl.attachShader(p,o);} gl.bindAttribLocation(p,0,'a'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('link'); const c={}; return {p,u:(n)=>n in c?c[n]:(c[n]=gl.getUniformLocation(p,n))}; };
-  const nsub=Math.max(3,cfg.nsub||3), DEF='#define NSUB '+nsub+'\n', land=mk(DEF+HUB_LAND), mir=mk(DEF+'#define MIRROR\n'+HUB_LAND), air=mk(HUB_AIR), copy=mk(HUB_COPY), shaft=mk(HUB_SHAFT), bake=mk(HUB_BAKE), soft=mk(HUB_SOFT);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const mk=(fs,vs)=>{ const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,vs||VS],[gl.FRAGMENT_SHADER,fs]]){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)||'shader'); gl.attachShader(p,o);} if(vs) ['aP','aQ','aC'].forEach((n,i)=>gl.bindAttribLocation(p,i+1,n)); else gl.bindAttribLocation(p,0,'a'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('link'); const c={}; return {p,u:(n)=>n in c?c[n]:(c[n]=gl.getUniformLocation(p,n))}; };
+  const nsub=Math.max(3,cfg.nsub||3), DEF='#define NSUB '+nsub+'\n', land=mk(DEF+HUB_LAND), mir=mk(DEF+'#define MIRROR\n'+HUB_LAND), air=mk(HUB_AIR), copy=mk(HUB_COPY), shaft=mk(HUB_SHAFT), bake=mk(HUB_BAKE), soft=mk(HUB_SOFT), wires=mk(HUB_LINES[1],HUB_LINES[0]);
+  const quad=gl.createBuffer(), wbuf=gl.createBuffer(); let wv=new Float32Array(12*6*512);
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   let s=20491; const rnd=()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; };
   const nd=new Uint8Array(256*256*4); for(let i=0;i<nd.length;i++) nd[i]=Math.floor(rnd()*256);
   const tex=(unit,w,h,data,rep)=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data); for(const q of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,q,rep?gl.REPEAT:gl.CLAMP_TO_EDGE); for(const q of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,q,gl.LINEAR); return t; };
@@ -454,43 +463,67 @@ function startHub(canvas, cfg){
     spark*=.992; if(goals>0){ const nb=plot(sparkAt), gg=grow.find((e)=>e.i===sparkAt); gl.uniform3f(air.u('uNew'),nb.x,cfg.hz*H+2-nb.h*(gg?Math.min(1,gg.g):1),spark); } else gl.uniform3f(air.u('uNew'),0,0,0);
     gl.uniform3f(air.u('uHov'),st.h[0]*(1-v)+ez(st.f[0])*(full*.6+1.9*Math.pow(full,8)),st.h[1]*(1-v),st.h[2]*(1-v)); gl.uniform3f(air.u('uVal'),st.ring,cfg.values[1],cfg.values[2]); for(let i=0;i<3;i++) st.pulse[i]*=.965; gl.uniform4fv(air.u('uGl[0]'),gls.flatMap((q,i)=>[q[0],q[1],q[2]*(1+st.pulse[i]*.8),q[3]+st.pulse[i]*(i===2?1.1:.62)])); gl.drawArrays(gl.TRIANGLES,0,3);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height); gl.useProgram(copy.p); gl.uniform1i(copy.u('uA'),6); gl.uniform1i(copy.u('uN'),0); gl.uniform2f(copy.u('uR'),canvas.width,canvas.height); gl.uniform2f(copy.u('uQ'),aw/canvas.width,ah/canvas.height); gl.uniform1f(copy.u('uG'),still?0:Math.floor(t*14)%64); gl.drawArrays(gl.TRIANGLES,0,3); };
+  const constellations=(now,fr)=>{ const al=Math.max(0,1-st.v*1.7)*Math.max(.12,1-1.1*haze); if(!cfg.sky||al<.004) return; let n=0;
+    const put=(x,y,u,v,k,h,c,a)=>{ if(n+12>wv.length){ const b=new Float32Array(wv.length*2); b.set(wv); wv=b; } wv[n++]=x; wv[n++]=y; wv[n++]=0; wv[n++]=1; wv[n++]=u; wv[n++]=v; wv[n++]=k; wv[n++]=h; wv[n++]=c[0]; wv[n++]=c[1]; wv[n++]=c[2]; wv[n++]=a; };
+    const box=(p,k,h,c,a)=>{ for(const i of [0,1,2,2,1,3]) put(p[i][0],p[i][1],p[i][2],p[i][3],k,h,c,a); };
+    cfg.sky.paint(now,fr,(x0,y0,x1,y1,w,c,a,v,dash)=>{ const l=Math.hypot(x1-x0,y1-y0)||1, m=w/2+1.5, nx=-(y1-y0)/l*m, ny=(x1-x0)/l*m; box([[x0+nx,y0+ny,m,v],[x0-nx,y0-ny,-m,v],[x1+nx,y1+ny,m,v+l],[x1-nx,y1-ny,-m,v+l]],dash?1:0,w/2,c,a); },
+      (x,y,r,c,a,soft)=>{ const g=soft?1:1+1.5/r, m=r*g; box([[x-m,y-m,-g,-g],[x+m,y-m,g,-g],[x-m,y+m,-g,g],[x+m,y+m,g,g]],soft?2:3,r,c,a); });
+    if(!n) return; gl.useProgram(wires.p); gl.uniform2f(wires.u('uS'),W,H); gl.uniform2f(wires.u('uO'),-st.px*3,-st.py*3+st.v*cfg.tilt); gl.uniform1f(wires.u('uA'),al); gl.uniform1f(wires.u('uPx'),canvas.width/W);
+    const hs=[]; for(let i=0;i<6;i++) hs.push(...(cfg.holes[i]||[0,0,0,0])); gl.uniform4fv(wires.u('uH[0]'),hs);
+    gl.bindBuffer(gl.ARRAY_BUFFER,wbuf); gl.bufferData(gl.ARRAY_BUFFER,wv.subarray(0,n),gl.DYNAMIC_DRAW); gl.disableVertexAttribArray(0); for(let i=0;i<3;i++){ gl.enableVertexAttribArray(i+1); gl.vertexAttribPointer(i+1,4,gl.FLOAT,false,48,i*16); }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES,0,n/12); gl.disable(gl.BLEND);
+    for(let i=1;i<4;i++) gl.disableVertexAttribArray(i); gl.bindBuffer(gl.ARRAY_BUFFER,quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0); };
   const still=!!cfg.still;
-  let was=false, gn=0, gs=0; let raf=0,dead=false,seen=true,t0=null,shown=false,last=0;
+  let was=false, gn=0, gs=0, gw=0; let raf=0,dead=false,seen=true,t0=null,shown=false,last=0;
   const io=window.IntersectionObserver?new IntersectionObserver(e=>{ seen=e[e.length-1].isIntersecting; }):null; if(io) io.observe(canvas);
   const tick=(now)=>{ if(dead) return; raf=requestAnimationFrame(tick);
-    const moving=[0,1,2].some((i)=>st.f[i]!==(st.to===i?1:0)), held=moving||now<hold, lively=held||now<act;
-    if(!held||!now0){ if(!job&&want){ job=want; want=null; strip=0; } if(job){ for(let i=0;i<(now0?2:12)&&job;i++) drawStrip(); } } if(!now0) return;
+    const moving=[0,1,2].some((i)=>st.f[i]!==(st.to===i?1:0)), held=moving||now<hold||(now0&&st.th.some((v)=>v>0)), lively=held||now<act;
+    if(!held||!now0){ if(!job&&want){ job=want; want=null; strip=0; } if(job){ for(let i=0;i<(now0?1:12)&&job;i++) drawStrip(); } } if(!now0) return;
     if(t0===null) t0=now; if((!seen&&shown)||(!lively&&now-last<30)) return;   /* full speed whenever something moves, gentle otherwise */
     const raw=(now-last)/1000, dt=Math.min(was?.05:.017,raw), fr=Math.min(2.5,raw*30); last=now;
-    if(moving){ if(!was){ gn=0; gs=0; } else if(++gn>3) gs+=raw; }
-    else if(was&&gn>12){ const a=gs/(gn-3); if(a>.0215&&Q.all>.7){ Q.all=Math.max(.7,Q.all*Math.max(.8,Math.sqrt(.0175/a))); if(cfg.onQ) cfg.onQ(Q); } if(cfg.onFps) cfg.onFps(Math.round(1/a)); }
+    if(moving){ if(!was){ gn=0; gs=0; gw=0; } else if(++gn>3){ gs+=raw; gw=Math.max(gw,raw); } }
+    else if(was&&gn>12){ const a=gs/(gn-3); if(a>.0215&&Q.all>.7){ Q.all=Math.max(.7,Q.all*Math.max(.8,Math.sqrt(.0175/a))); if(cfg.onQ) cfg.onQ(Q); } if(cfg.onFps) cfg.onFps(Math.round(1/a),Math.round(gw*1000)); }
     was=moving;
     const e1=1-Math.pow(.90,fr), e2=1-Math.pow(.95,fr); for(let i=0;i<3;i++) st.h[i]+=(st.th[i]-st.h[i])*e1; st.px+=(st.tx-st.px)*e2; st.py+=(st.ty-st.py)*e2;
     { let m=0; for(let i=0;i<3;i++){ const to=st.to===i?1:0, d=to-st.f[i]; st.f[i]+=Math.sign(d)*Math.min(Math.abs(d),still?1:dt/1.35); m=Math.max(m,ez(st.f[i])); } st.v=m; }
-    draw(still?12:12+(now-t0)/1000);
-    if(cfg.onMove) cfg.onMove(st.px,st.py,st.v);
+    draw(still?12:12+(now-t0)/1000); constellations(now,fr);
+    if(cfg.onMove&&!moving) cfg.onMove(st.px,st.py,st.v);
     if(!shown){ shown=true; canvas.style.opacity='1'; canvas.dataset.ready='1'; if(cfg.onReady) cfg.onReady(); } };
   want=derive(cfg.state); setGoals(cfg.state.goals,true); haze=hazeTo=cfg.state.haze||0; if(cfg.state.values) cfg.values=cfg.state.values;
   raf=requestAnimationFrame(tick);
   let key='';
   return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } if(s.goals!==goals) setGoals(s.goals,!shown); hazeTo=s.haze||0; if(s.values) cfg.values=s.values; },
     focus:(i)=>{ st.to=i; }, hit:(i)=>{ st.pulse[i]=1; act=performance.now()+1200; }, hold:(ms)=>{ hold=performance.now()+ms; }, anchor:(i)=>gls[i]?[gls[i][0],gls[i][1]+st.v*cfg.tilt]:[W/2,H],
-    busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ st.th[i]=on?1:0; act=performance.now()+1500; } }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
+    busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ st.th[i]=on?1:0; act=performance.now()+1500; } }, pause:()=>{ dead=true; cancelAnimationFrame(raf); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
 }
 
-/* constellations: one star per habit, wired live */
-function startStars(canvas, cfg){
-  const x=canvas.getContext('2d'); if(!x) return null; const K=Math.min(window.devicePixelRatio||1,cfg.w<760?1.75:2); canvas.width=cfg.w*K; canvas.height=cfg.h*K;
-  const tint=['190,232,240','255,214,176','255,240,206'], deck=cfg.names;
-  const still=!!cfg.still;
-  let names=deck, stars=[], cross=[], links={}, dead=false, raf=0, seen=true, shown=false, last=0;
-  const seedAt=(c)=>{ let q=(c+3)*7919; return ()=>{ q=(q*16807)%2147483647; return q/2147483647; }; };
-  const spots=[0,1,2].map((c)=>{ const f=seedAt(c), out=[]; for(let i=0;i<10;i++){ let best=null, bd=-1; for(let k=0;k<30;k++){ const a=f()*6.283, u=Math.sqrt(f()); const p=[Math.cos(a)*u, Math.sin(a)*u]; let d=9; for(const o of out) d=Math.min(d,Math.hypot(o[0]-p[0],o[1]-p[1])); if(!out.length) d=1-u; if(d>bd){ bd=d; best=p; } } out.push(best); } return out; });
-  const set=(habits)=>{ const n=[0,0,0]; const next=habits.map((h,i)=>{ const p=spots[h.cat][n[h.cat]++%10]; const old=stars[i]; return { id:i, cat:h.cat, p, goal:h.goal, r:h.r, a:old?old.a:0, born:old?old.born:performance.now(), ph:i*2.4 }; }); stars=next;
-    cross=[]; for(let i=0;i<stars.length;i++) for(let j=i+1;j<stars.length;j++) if(stars[i].goal>=0&&stars[i].goal===stars[j].goal&&stars[i].cat!==stars[j].cat) cross.push([i,j]); };
-  let dim=1, gone=false, sparks=[], fxOn=false;
+/* Works out where every star and line is. The sky draws them itself (see HUB_LINES), so there is no extra layer to blend. */
+function startStars(cfg){
+  const tint=['190,232,240','255,214,176','255,240,206'], rgb=tint.map((t)=>t.split(',').map((v)=>v/255)), still=!!cfg.still;
+  let stars=[], cross=[], links={}, on={}, n=0, dead=false, raf=0, sparks=[], fxOn=false;
+  const seeds=[3,4,5].map((c)=>{ let q=c*7919; return ()=>{ q=(q*16807)%2147483647; return q/2147483647; }; }), spots=[[],[],[]];
+  /* a new habit always gets the emptiest place in its patch of sky, however many there are */
+  const spot=(c,i)=>{ const f=seeds[c], out=spots[c]; while(out.length<=i){ let best=null, bd=-1; for(let k=0;k<30;k++){ const a=f()*6.283, u=Math.sqrt(f()), p=[Math.cos(a)*u,Math.sin(a)*u]; let d=9; for(const o of out) d=Math.min(d,Math.hypot(o[0]-p[0],o[1]-p[1])); if(!out.length) d=1-u; if(d>bd){ bd=d; best=p; } } out.push(best); } return out[i]; };
+  const set=(habits)=>{ const c=[0,0,0]; stars=habits.map((h,i)=>{ const p=spot(h.cat,c[h.cat]++), o=stars[i]; return { id:i, cat:h.cat, p, goal:h.goal, r:h.r, a:o?o.a:0, born:o?o.born:performance.now(), ph:i*2.4 }; });
+    cross=[]; for(let i=0;i<stars.length;i++) for(let j=i+1;j<stars.length;j++) if(stars[i].goal>=0&&stars[i].goal===stars[j].goal&&stars[i].cat!==stars[j].cat) cross.push([i,j]); n=0; };
+  const join=()=>{ on={}; const key=(a,b)=>Math.min(a.id,b.id)+'-'+Math.max(a.id,b.id);
+    for(let c=0;c<3;c++){ const m=stars.filter((q)=>q.cat===c); if(m.length<2) continue; const inn=[m[0]], out=m.slice(1);
+      while(out.length){ let b=null, d=1e9; for(const p of inn) for(const q of out){ const e=Math.hypot(p.x-q.x,p.y-q.y)*(links[key(p,q)]?.82:1); if(e<d){ d=e; b=[p,q]; } } on[key(b[0],b[1])]=1; inn.push(b[1]); out.splice(out.indexOf(b[1]),1); }
+      if(m.length>3){ const e=inn[inn.length-1]; let b=null, d=1e9; for(const q of m){ if(q===e||on[key(q,e)]) continue; const l=Math.hypot(q.x-e.x,q.y-e.y)*(links[key(q,e)]?.8:1); if(l<d){ d=l; b=key(q,e); } } if(b) on[b]=1; } }
+    for(const k in on) if(!(k in links)) links[k]=0; };
+  /* calls line(x0,y0,x1,y1,width,colour,alpha,along,dashed) and dot(x,y,radius,colour,alpha,soft) for everything in the sky */
+  const paint=(now,fr,line,dot)=>{ const t=now/1000, e=1-Math.pow(.97,fr), e2=1-Math.pow(.975,fr);
+    for(const s of stars){ const z=cfg.zones[s.cat], a=(still?0:t*.010)*(s.cat===1?-1:1), c=Math.cos(a), k=Math.sin(a); s.x=z[0]+(s.p[0]*c-s.p[1]*k)*z[2]+(still?0:Math.sin(t*.21+s.ph)*z[2]*.06); s.y=z[1]+(s.p[0]*k+s.p[1]*c)*z[3]+(still?0:Math.cos(t*.17+s.ph*1.3)*z[3]*.06); s.a=still?1:s.a+(1-s.a)*e; }
+    if(n++%12===0) join();
+    for(const k in links){ links[k]+=((on[k]?1:0)-links[k])*(still?1:e2); const d=k.indexOf('-'), p=stars[+k.slice(0,d)], q=stars[+k.slice(d+1)]; if((!on[k]&&links[k]<.01)||!p||!q||p.cat!==q.cat){ delete links[k]; continue; } line(p.x,p.y,q.x,q.y,1,rgb[p.cat],.46*links[k]*Math.min(p.a,q.a),0,false); }
+    /* habits in different categories that feed the same goal */
+    for(const [i,j] of cross){ const p=stars[i], q=stars[j]; if(!p||!q) continue; const al=Math.min(p.a,q.a), mx=(p.x+q.x)/2, my=Math.min(p.y,q.y)-Math.abs(q.x-p.x)*cfg.arc, at=(u)=>{ const w=1-u; return [w*w*p.x+2*w*u*mx+u*u*q.x,w*w*p.y+2*w*u*my+u*u*q.y]; };
+      let a=at(0), v=still?0:-t*5%9; for(let m=1;m<=28;m++){ const b=at(m/28), l=Math.hypot(b[0]-a[0],b[1]-a[1]); line(a[0],a[1],b[0],b[1],1.3,[1,.804,.549],.42*al,v,true); v+=l; a=b; }
+      if(!still){ const u=(t*.07+i*.31)%1, b=at(u); dot(b[0],b[1],1.7,[1,.925,.804],.9*al*Math.sin(u*3.1416),false); } }
+    for(const s of stars){ const tw=still?1:.78+.22*Math.sin(t*1.3+s.ph*2), age=(now-s.born)/1000, fl=age<2.4&&now>4000?Math.max(0,1-age/2.4):0, R=s.r*cfg.sz; dot(s.x,s.y,R*(5+fl*14),rgb[s.cat],.55*tw*s.a+fl*.4,true); dot(s.x,s.y,R,[1,.98,.94],tw*s.a,false); } };
+  const counts=()=>[0,1,2].map((c)=>stars.filter((q)=>q.cat===c).length);
   /* sparks fly on their own layer in front of everything: a bright head, a long tail, and a burst where they land */
-  const fc=cfg.fx, f=fc&&fc.getContext('2d'); if(f){ fc.width=cfg.w*K; fc.height=cfg.h*K; }
+  const K=1, fc=cfg.fx, f=fc&&fc.getContext('2d'); if(f){ fc.width=cfg.w*K; fc.height=cfg.h*K; }
   const flySparks=(now)=>{ if(!f){ sparks.forEach((k)=>k.done()); sparks=[]; return; } f.setTransform(K,0,0,K,0,0); f.clearRect(0,0,cfg.w,cfg.h); f.globalCompositeOperation='lighter';
     const blob=(px,py,rad,c,a)=>{ const g=f.createRadialGradient(px,py,0,px,py,rad); g.addColorStop(0,'rgba('+c+','+a.toFixed(3)+')'); g.addColorStop(.35,'rgba('+c+','+(a*.45).toFixed(3)+')'); g.addColorStop(1,'rgba('+c+',0)'); f.fillStyle=g; f.beginPath(); f.arc(px,py,rad,0,7); f.fill(); };
     sparks=sparks.filter((k)=>{ const u=(now-k.t0)/k.d, c=tint[k.c], S=Math.max(1,cfg.sz);
@@ -502,26 +535,13 @@ function startStars(canvas, cfg){
       blob(k.b[0],k.b[1],(50+70*e)*S,c,.7*a*a); f.strokeStyle='rgba('+c+','+(.8*a).toFixed(3)+')'; f.lineWidth=2*a+.4; f.beginPath(); f.arc(k.b[0],k.b[1],(8+66*e)*S,0,7); f.stroke();
       for(let i=0;i<10;i++){ const g=i*.628+k.t0%6, m=(14+(58+(i*37%23))*e)*S; blob(k.b[0]+Math.cos(g)*m,k.b[1]+Math.sin(g)*m*.8+18*v*v*S,(2.2+3*a)*S,c,.9*a); } return true; });
     f.globalCompositeOperation='source-over'; fxOn=sparks.length>0; if(!fxOn) fc.style.display='none'; };
-  const draw=(now)=>{ if(dim<.02){ if(!gone){ gone=true; x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,canvas.width,canvas.height); canvas.style.display='none'; } if(sparks.length||fxOn) flySparks(now); return; } if(gone){ gone=false; canvas.style.display=''; } const t=now/1000, on={}; x.setTransform(K,0,0,K,0,0); x.clearRect(0,0,cfg.w,cfg.h); x.lineCap='round'; x.globalAlpha=dim;
-    for(const s of stars){ const z=cfg.zones[s.cat], a=(still?0:t*.010)*(s.cat===1?-1:1), c=Math.cos(a), n=Math.sin(a), px=s.p[0]*c-s.p[1]*n, py=s.p[0]*n+s.p[1]*c; s.x=z[0]+px*z[2]+(still?0:Math.sin(t*.21+s.ph)*z[2]*.06); s.y=z[1]+py*z[3]+(still?0:Math.cos(t*.17+s.ph*1.3)*z[3]*.06); s.a+=(1-s.a)*.03; if(still) s.a=1; }
-    for(let c=0;c<3;c++){ const m=stars.filter((s)=>s.cat===c); if(m.length<2) continue; const inn=[m[0]], out=m.slice(1); while(out.length){ let b=null, d=1e9; for(const p of inn) for(const q of out){ const e=Math.hypot(p.x-q.x,p.y-q.y)*(links[p.id+'-'+q.id]||links[q.id+'-'+p.id]?.82:1); if(e<d){ d=e; b=[p,q]; } } on[Math.min(b[0].id,b[1].id)+'-'+Math.max(b[0].id,b[1].id)]=1; inn.push(b[1]); out.splice(out.indexOf(b[1]),1); }
-      if(m.length>3){ const e=inn[inn.length-1]; let b=null,d=1e9; for(const q of m){ if(q===e) continue; const k=Math.min(q.id,e.id)+'-'+Math.max(q.id,e.id); if(on[k]) continue; const l=Math.hypot(q.x-e.x,q.y-e.y)*(links[k]?.8:1); if(l<d){ d=l; b=k; } } if(b) on[b]=1; } }
-    for(const k in on) if(!(k in links)) links[k]=0;
-    for(const k in links){ links[k]+=((on[k]?1:0)-links[k])*(still?1:.025); if(!on[k]&&links[k]<.01){ delete links[k]; continue; } const [i,j]=k.split('-').map(Number), p=stars[i], q=stars[j]; if(!p||!q||p.cat!==q.cat){ delete links[k]; continue; } x.strokeStyle='rgba('+tint[p.cat]+','+(.46*links[k]*Math.min(p.a,q.a)).toFixed(3)+')'; x.lineWidth=1; x.beginPath(); x.moveTo(p.x,p.y); x.lineTo(q.x,q.y); x.stroke(); }
-    /* habits in different categories that feed the same goal */
-    for(const [i,j] of cross){ const p=stars[i], q=stars[j]; if(!p||!q) continue; const al=Math.min(p.a,q.a), mx=(p.x+q.x)/2, my=Math.min(p.y,q.y)-Math.abs(q.x-p.x)*cfg.arc; x.strokeStyle='rgba(255,205,140,'+(.42*al).toFixed(3)+')'; x.setLineDash([2,7]); x.lineDashOffset=still?0:-t*5; x.lineWidth=1.3; x.beginPath(); x.moveTo(p.x,p.y); x.quadraticCurveTo(mx,my,q.x,q.y); x.stroke(); x.setLineDash([]); if(!still){ const u=(t*.07+i*.31)%1, w=1-u, bx=w*w*p.x+2*w*u*mx+u*u*q.x, by=w*w*p.y+2*w*u*my+u*u*q.y; x.fillStyle='rgba(255,236,205,'+(.9*al*Math.sin(u*3.1416)).toFixed(3)+')'; x.beginPath(); x.arc(bx,by,1.7,0,7); x.fill(); } }
-    x.globalCompositeOperation='destination-out'; for(const h of cfg.holes){ x.save(); x.translate(h[0],h[1]); x.scale(h[2],h[3]); const g=x.createRadialGradient(0,0,.62,0,0,1); g.addColorStop(0,'rgba(0,0,0,1)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.beginPath(); x.arc(0,0,1,0,7); x.fill(); x.restore(); } x.globalCompositeOperation='source-over';
-    for(const s of stars){ const tw=still?1:.78+.22*Math.sin(t*1.3+s.ph*2), age=(now-s.born)/1000, fl=age<2.4&&shown?Math.max(0,1-age/2.4):0, r=s.r*cfg.sz; const g=x.createRadialGradient(s.x,s.y,0,s.x,s.y,r*(5+fl*14)); g.addColorStop(0,'rgba('+tint[s.cat]+','+(.55*tw*s.a+fl*.4).toFixed(3)+')'); g.addColorStop(1,'rgba('+tint[s.cat]+',0)'); x.fillStyle=g; x.beginPath(); x.arc(s.x,s.y,r*(5+fl*14),0,7); x.fill(); x.fillStyle='rgba(255,250,240,'+(tw*s.a).toFixed(3)+')'; x.beginPath(); x.arc(s.x,s.y,r,0,7); x.fill(); }
-    if(cfg.labels) for(let c=0;c<3;c++){ const n=stars.filter((s)=>s.cat===c).length; if(!n) continue; const z=cfg.zones[c]; x.font="500 14px 'Barlow Condensed',sans-serif"; x.textAlign='center'; x.fillStyle='rgba(255,224,196,.86)'; if('letterSpacing' in x) x.letterSpacing='2.6px'; x.fillText(names[c]+', '+n+(n===1?' HABIT':' HABITS'),z[0],z[1]+z[3]*1.12+24); }
-    x.globalAlpha=1; if(sparks.length||fxOn) flySparks(now);
-    shown=true; };
-  const io=window.IntersectionObserver?new IntersectionObserver((e)=>{ seen=e[e.length-1].isIntersecting; }):null; if(io) io.observe(canvas);
-  const tick=(now)=>{ if(dead) return; raf=requestAnimationFrame(tick); if((!seen&&shown)||now-last<(sparks.length?14:30)) return; last=now; draw(now); }; set(cfg.habits); if(!still) for(const s of stars) s.a=.4; raf=requestAnimationFrame(tick);
-  return { set, title:(n)=>{ names=n; }, dim:(v)=>{ dim=v; }, spark:(a,b,c,done)=>{ if(still) done(); else sparks.push({ a, b, c, done, t0:performance.now(), d:1300 }); fxOn=true; if(fc) fc.style.display=''; }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); } };
+  const tick=(now)=>{ if(dead||!(sparks.length||fxOn)){ raf=0; return; } raf=requestAnimationFrame(tick); flySparks(now); };
+  set(cfg.habits);
+  return { set, paint, counts, spark:(a,b,c,done)=>{ if(still){ done(); return; } sparks.push({ a, b, c, done, t0:performance.now(), d:1300 }); fxOn=true; if(fc) fc.style.display=''; if(!raf) raf=requestAnimationFrame(tick); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); } };
 }
 
 window.World = (() => {
-  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, nsub=3, still=false, failed='', onLayout=()=>{};
+  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, worst=0, nsub=3, still=false, failed='', onLayout=()=>{};
   const el=(i)=>document.getElementById(i);
   function layout(){
     const W=Math.max(320,window.innerWidth), H=Math.max(320,window.innerHeight), wide=W>=760&&W/H>.95;
@@ -546,36 +566,49 @@ window.World = (() => {
       else { const i=n[m.ra]++, sl=L.slots[m.ra]; p=i<sl.length?sl[i]:[m.ra/3+.03+rr()*.27,235+rr()*110,(L.wide?48:22)*(.8+rr()*.4)]; }
       return { x:p[0]*L.w, z:p[1], px:p[2]*(two&&!L.wide?.45:1)*L.s, type:m.type, ra:m.ra, rb:m.rb, rise:Math.round(m.rise*50)/50 }; });
   }
+  /* the three small constellation names, on wide screens */
+  function label(){ const box=el('world'); if(!box||!L) return; let d=box.querySelector('.stars'); if(!d){ d=document.createElement('div'); d.className='stars'; box.appendChild(d); } const z=L.stars.zones, n=stars?stars.counts():[0,0,0];
+    const html=L.stars.labels?n.map((v,i)=>v?`<span style="left:${z[i][0]}px;top:${z[i][1]+z[i][3]*1.12+10}px">${names[i].replace(/[<&]/g,'')}, ${v} ${v===1?'HABIT':'HABITS'}</span>`:'').join(''):''; if(d.innerHTML!==html) d.innerHTML=html; box.appendChild(d); }
   const full=(s)=>Object.assign({},s,{ subs:place(s.subs) });
   function start(){
-    if(hub){ hub.stop(); hub=null; } if(stars){ stars.stop(); stars=null; }
+    const old=hub; if(old) old.pause(); hub=null; if(stars){ stars.stop(); stars=null; }
     L=layout(); const box=el('world'); if(!box||!state) return;
-    box.querySelectorAll('canvas').forEach((c)=>c.remove());
+    /* the last picture stays up, stretched to fit, until the new one is ready */
+    const prev=[...box.querySelectorAll('canvas')]; prev.forEach((c)=>{ if(!old) c.remove(); else { c.style.width=L.w+'px'; c.style.height=L.h+'px'; } });
+    const clear=()=>{ prev.forEach((c)=>c.remove()); if(old) old.stop(); };
     let shift='none'; const mk=(z)=>{ const c=document.createElement('canvas'); c.style.cssText='position:absolute;left:0;top:0;width:'+L.w+'px;height:'+L.h+'px;'+z; box.appendChild(c); return c; };
-    const cv=mk('opacity:0;transition:opacity 1.2s ease'), sc=mk(''); let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
-    try { stars=startStars(sc,Object.assign({},L.stars,{ habits, names, still, fx })); } catch(e){ stars=null; }
-    const dimTo=(v)=>{ if(stars) stars.dim(Math.max(0,1-v*1.6)*Math.max(.12,1-1.1*(state.haze||0))); };
+    const cv=mk('opacity:0;transition:opacity 1.2s ease'); let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
+    try { stars=startStars(Object.assign({},L.stars,{ habits, still, fx })); } catch(e){ stars=null; } label();
     try {
-      hub=startHub(cv,Object.assign({},L,{ q, still, focus, nsub, values:state.values, state:full(state),
-        onMove:(x,y,v)=>{ const m=Math.abs(x)+Math.abs(y)<.002?'none':'translate('+(-x*3).toFixed(1)+'px,'+(-y*3).toFixed(1)+'px)'; if(m!==shift){ shift=m; sc.style.transform=m; const h=el('home'); if(h) h.style.transform=m; } dimTo(v); },
-        onReady:()=>{ document.body.classList.add('worldready'); },
-        onQ:(v)=>{ try{ sessionStorage.setItem('omt-q3',v.all); }catch(e){} }, onFps:(v)=>{ fps=v; } }));
-      if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.';
+      hub=startHub(cv,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, nsub, values:state.values, state:full(state),
+        onMove:(x,y,v)=>{ const m=Math.abs(x)+Math.abs(y)<.002?'none':'translate('+(-x*3).toFixed(1)+'px,'+(-y*3).toFixed(1)+'px)'; if(m!==shift){ shift=m; const h=el('home'); if(h) h.style.transform=m; } },
+        onReady:()=>{ document.body.classList.add('worldready'); setTimeout(clear,old?1300:0); },
+        onQ:(v)=>{ try{ sessionStorage.setItem('omt-q3',v.all); }catch(e){} }, onFps:(v,w)=>{ fps=v; worst=w; } }));
+      if(!hub) clear(); if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.';
       cv.addEventListener('webglcontextlost',(e)=>{ e.preventDefault(); });
     } catch(e){ hub=null; failed='The 3D sky couldn’t start here: '+String(e.message||e).slice(0,140); }
-    if(!hub) dimTo(focus>=0?1:0);
   }
-  let rz=0;
-  window.addEventListener('resize',()=>{ const o=L; clearTimeout(rz); rz=setTimeout(()=>{ if(!o) return; const w=window.innerWidth, h=window.innerHeight; if(w===o.w&&Math.abs(h-o.h)<130) return; const a=document.activeElement; if(w===o.w&&a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; start(); onLayout(); },180); });
+  /* Windows often settle a moment after launch (toolbars, bookmarks bar, a phone's status bar), sometimes without saying so.
+     So the size is watched directly and re-checked in the first seconds. Only a phone's address bar sliding away is ignored. */
+  let rz=0; const born=performance.now(), touch=window.matchMedia('(hover: none)').matches;
+  const check=()=>{ if(!L) return; const w=window.innerWidth, h=window.innerHeight, dw=w-L.w, dh=h-L.h; if(!dw&&!dh) return;
+    const a=document.activeElement; if(touch&&!dw&&a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;   // the keyboard, not the window
+    if(touch&&!dw&&Math.abs(dh)<130&&performance.now()-born>4000&&dh<0) return;
+    start(); onLayout(); };
+  const soon=()=>{ clearTimeout(rz); rz=setTimeout(check,160); };
+  window.addEventListener('resize',soon); window.addEventListener('orientationchange',soon); window.addEventListener('pageshow',soon);
+  if(window.visualViewport) window.visualViewport.addEventListener('resize',soon);
+  if(window.ResizeObserver) new ResizeObserver(soon).observe(document.documentElement);
+  [80,350,900,2000,3800].forEach((t)=>setTimeout(check,t));
   window.addEventListener('pointermove',(e)=>{ if(hub&&e.pointerType==='mouse') hub.point((e.clientX/window.innerWidth-.5)*2,(e.clientY/window.innerHeight-.5)*2); });
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&state&&!hub&&!failed) start(); });
   q={ all:1 }; try { localStorage.removeItem('omt-q2'); const v=Number(sessionStorage.getItem('omt-q3')); if(v>=.3&&v<=1) q.all=v; } catch(e){}
   return {
-    layout:()=>L||(L=layout()), problem:()=>failed, running:()=>!!hub, quality:()=>q, fps:()=>fps,
+    layout:()=>L||(L=layout()), problem:()=>failed, running:()=>!!hub, quality:()=>q, fps:()=>fps, worst:()=>worst,
     boot(o){ still=!!o.still; focus=o.focus; state=o.state; habits=o.habits; names=o.names; nsub=Math.max(3,(state.subs||[]).length); onLayout=o.onLayout; start(); },
-    update(s,hs,nm){ state=s; const hk=JSON.stringify(hs); if(stars&&hk!==JSON.stringify(habits)) stars.set(hs); habits=hs; if(stars&&nm.join()!==names.join()) stars.title(nm); names=nm;
+    update(s,hs,nm){ state=s; const hk=JSON.stringify(hs); if(stars&&hk!==JSON.stringify(habits)) stars.set(hs); habits=hs; names=nm; label();
       const n=(s.subs||[]).length; if(n>nsub){ nsub=n+2; start(); } else if(hub) hub.set(full(s)); },
-    focus(i){ focus=i; if(hub) hub.focus(i); else if(stars) stars.dim(i>=0?0:1); },
+    focus(i){ if(i===focus) return; focus=i; if(hub) hub.focus(i); },
     still(v){ if(v!==still){ still=v; start(); } },
     hover(i,on){ if(hub) hub.hover(i,on); },
     /* a spark leaves a habit and lands on its monument */

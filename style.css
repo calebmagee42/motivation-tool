@@ -266,8 +266,13 @@ body:not([data-view=home]) #back{display:flex}
 body:not([data-view=home]):not(.wide) #dateLine{display:none}
 .icon-btn:hover,#back:hover{background:rgba(255,226,200,.14)}
 
+/* names under the constellations; the stars themselves are part of the sky */
+.stars{position:absolute;inset:0;z-index:1;will-change:opacity;opacity:0;transition:opacity .45s ease}
+body[data-view=home] .stars{opacity:var(--stars,1);transition:opacity .9s ease .55s}
+.stars span{position:absolute;transform:translateX(-50%);white-space:nowrap;font:500 14px var(--cond);letter-spacing:.18em;color:rgba(255,224,196,.86)}
+
 /* ---------- home: the sun, moon and star are the menu ---------- */
-#home{will-change:opacity;position:fixed;inset:0;z-index:2;opacity:0;visibility:hidden;transition:opacity .55s ease,visibility 0s linear .55s;color:#FFEBD6;text-shadow:0 0 14px rgba(36,12,6,.85),0 0 34px rgba(36,12,6,.6),0 1px 3px rgba(36,12,6,.8)}
+#home{will-change:opacity;contain:layout style;position:fixed;inset:0;z-index:2;opacity:0;visibility:hidden;transition:opacity .55s ease,visibility 0s linear .55s;color:#FFEBD6;text-shadow:0 0 12px rgba(36,12,6,.95),0 1px 3px rgba(36,12,6,.8)}
 body[data-view=home] #home{opacity:1;visibility:visible;transition:opacity .9s ease .55s,visibility 0s}
 .lvl{position:absolute;left:0;right:0;top:calc(58px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;text-align:center;pointer-events:none}
 .lvl>span{font:500 15px var(--cond);letter-spacing:.32em;padding-left:.32em;color:#FFDCBC}
@@ -277,7 +282,9 @@ body[data-view=home] #home{opacity:1;visibility:visible;transition:opacity .9s e
 body.wide .lvl{top:3.6vh}
 .door{position:absolute;display:flex;flex-direction:column}
 .dmain{border:0;background:none;color:inherit;text-shadow:inherit;text-align:left;padding:6px 0 6px var(--in,0);display:flex;flex-direction:column}
-.dmain b{font:400 27px/1.15 var(--cond);letter-spacing:.28em;transition:letter-spacing .7s cubic-bezier(.2,.7,.2,1)}
+.dmain b{font:400 27px/1.15 var(--cond);letter-spacing:.28em;position:relative}
+.dmain b::after{content:'';position:absolute;left:0;right:.28em;bottom:-2px;height:1px;background:#FFE6CC;transform:scaleX(0);transition:transform .45s cubic-bezier(.2,.7,.2,1);will-change:transform}
+.dmain:hover b::after,.dmain:focus-visible b::after{transform:scaleX(1)}
 .dmain small{font-size:15px;color:#FFDCBC}
 .dsub{display:flex;gap:18px;padding-left:var(--in,0)}
 .dsub button{border:0;background:none;color:#FFE0C2;text-shadow:inherit;font:500 17px var(--cond);letter-spacing:.05em;min-height:44px;padding:0;display:flex;align-items:center;text-decoration:underline;text-decoration-color:rgba(255,214,176,.4);text-underline-offset:6px;text-decoration-thickness:1px}
@@ -286,10 +293,10 @@ body.wide .dmain{text-align:center;align-items:center;padding:var(--drop) 0 4px}
 body.wide .dmain b{font-size:34px;letter-spacing:.34em;padding-left:.34em}
 body.wide .dmain small{font-size:16px;margin-top:4px}
 body.wide .dsub{justify-content:center;gap:22px}
-.dmain:hover b,.dmain:focus-visible b{letter-spacing:.42em;color:#fff}
+.dmain:hover b,.dmain:focus-visible b{color:#fff}
 
 /* ---------- a section: the body becomes the header, the list floats in the sky ---------- */
-#section{will-change:opacity,transform;position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;padding-top:var(--head);opacity:0;visibility:hidden;transform:translateY(34px);transition:opacity .4s ease,transform .5s ease,visibility 0s linear .5s}
+#section{will-change:opacity,transform;contain:layout style;position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;padding-top:var(--head);opacity:0;visibility:hidden;transform:translateY(34px);transition:opacity .4s ease,transform .5s ease,visibility 0s linear .5s}
 body:not([data-view=home]) #section{opacity:1;visibility:visible;transform:none;transition:opacity .8s ease .7s,transform 1.1s cubic-bezier(.2,.7,.2,1) .7s,visibility 0s}
 .veil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(30,10,5,0) 12%,rgba(30,10,5,.42) 34%,rgba(30,10,5,.40) 68%,rgba(30,10,5,0) 88%)}
 #head{position:relative;flex:none;text-align:center;padding:0 14px 8px;color:#FFEBD6;text-shadow:0 0 14px rgba(36,12,6,.85),0 1px 3px rgba(36,12,6,.8)}
