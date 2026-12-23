@@ -387,4 +387,13 @@ body:not(.wide) .dsub{margin-top:-5px}
   #view,#view.today,body.wide #view.today{flex:none;overflow:visible;margin-bottom:0;-webkit-mask-image:none;mask-image:none}
   .veil{position:fixed;background:rgba(30,10,5,.45)}
 }
+/* tabs and Yesterday/Today share a row on wide screens, so the list starts higher */
+body.wide .tabrow{display:flex;justify-content:center;align-items:center;gap:44px}
+body.wide .daynav{margin:0}
+body.wide #head h1{font-size:clamp(32px,4.9vh,44px)}
+body.wide .dmain b{font-size:clamp(26px,3.8vh,34px)}
+@media (max-height:760px){body.wide .crow{min-height:52px}body.wide .cname b{font-size:18px}body.wide .dsub button{min-height:38px}}
+#view.today{padding-bottom:40px;-webkit-mask-image:linear-gradient(180deg,transparent,#000 12px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(180deg,transparent,#000 12px,#000 calc(100% - 28px),transparent)}
+body.long #view.today,body.long.wide #view.today{margin-bottom:0;padding-bottom:calc(64px + env(safe-area-inset-bottom));-webkit-mask-image:linear-gradient(180deg,transparent,#000 12px);mask-image:linear-gradient(180deg,transparent,#000 12px)}
+body.long .veil{background:linear-gradient(180deg,rgba(30,10,5,0) 8%,rgba(30,10,5,.44) 30%,rgba(30,10,5,.50) 70%,rgba(30,10,5,.66))}
 body.calm *,body.calm *::before,body.calm *::after{animation:none!important;transition:none!important}

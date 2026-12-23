@@ -575,7 +575,7 @@ function carpeRow(h) {
 function viewToday() {
   const d = listDay(), day = ui.scale === 'day';
   const items = day ? [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, d)) : liveHabits().filter(h => !isPaused(h) && (ui.scale === 'month' || h.period !== 'month'));
-  const nav = day ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : '';
+  const nav = '';
   if (!items.length) return nav + `<div class="empty center"><p>${!liveHabits().length && !liveTasks().length ? 'Nothing here yet. Add the first habit you want to keep.' : dayOff ? 'Nothing was due yesterday.' : day ? 'Nothing due today.' : 'No habits to show here.'}</p>${dayOff ? '' : '<button class="btn solid" data-a="new">Add a habit</button>'}</div>`;
   const col = (title, its) => `<section class="ccol"><h3><span>${esc(title.toUpperCase())}</span><span>${its.length ? `${its.filter(h => doneFor(h, d)).length} of ${its.length}` : ''}</span></h3><ul>${its.map(carpeRow).join('') || '<li class="crow none">Nothing here today</li>'}</ul></section>`;
   const other = items.filter(h => !rootsOf(h.cat).length);
@@ -759,7 +759,7 @@ function sectionHead() {
   else { const c = clarity().pct; line = `Level ${totals().lvl}${c === null ? '' : ` · clarity ${c}%`}`; }
   const add = ui.view !== 'plan' ? '' : ui.plan === 'goals' ? '<button class="btn solid newbtn" data-a="newgoal">New goal</button>' : ui.plan === 'cats' ? '<button class="btn solid newbtn" data-a="newcat">New subcategory</button>' : '<button class="btn solid newbtn" data-a="new">New habit</button>';
   return `<h1>${title}</h1><p class="sline">${esc(line)}</p>
-    <div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${add}`;
+    <div class="tabrow"><div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${ui.view === 'today' && ui.scale === 'day' ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : ''}</div>${add}`;
 }
 function renderHome(t) {
   const L = World.layout(), w = words(), tl = todayTally(), hz = haze(), cl = clarity().pct, act = liveGoals().filter(g => !reached(g)).length;
@@ -789,6 +789,8 @@ function render() {
     $('head').innerHTML = sectionHead();
     $('view').className = ui.view;
     $('view').innerHTML = `<div class="${ui.view === 'today' ? 'open' : 'glass'}">${ui.view === 'today' ? viewToday() : ui.view === 'plan' ? (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits()) : viewProgress(t)}</div>`;
+    // a long list gets the whole height of the screen; a short one leaves the land in view
+    document.body.classList.remove('long'); const vw = $('view'); document.body.classList.toggle('long', vw.scrollHeight > vw.clientHeight + 4);
     if (ui.view === 'progress' && ui.prog === 'journey') { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); } else walkAnim.key = null;
   }
   if (!booted) { booted = true; World.boot({ state: worldState(t), habits: starList(), names: starNames(), focus: i, still: isStill(), onLayout: render }); }
@@ -814,6 +816,7 @@ function settingsSheet() {
     <p class="lab">MOTION</p>${seg('motion', [['auto', 'LIKE MY DEVICE'], ['on', 'ON'], ['off', 'OFF']], ui.motion)}
     <p class="empty-line">${ui.motion === 'auto' && deviceStill() ? 'Your device asks apps for less motion, so the sky is holding still. Choose On to see it move.' : isStill() ? 'The sky holds still and changes happen at once.' : 'The sky moves, and sparks fly when you check things off.'}</p>
     ${World.problem() ? `<p class="empty-line bad">${esc(World.problem())}</p>` : ''}
+    ${World.fps() ? `<p class="empty-line">Last move ran at about ${World.fps()} frames a second, at ${Math.round(World.quality().all * 100)}% sharpness.</p>` : ''}
     <section id="account" class="account"></section>`;
   renderAccount(true);
 }
