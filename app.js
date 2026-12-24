@@ -21,6 +21,9 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const nowIso = () => new Date().toISOString();
 const pad2 = n => String(n).padStart(2, '0');
+// Small lines and labels are in Title Case. Only for the app's own words: names the user typed stay as typed.
+const SMALL = /^(a|an|and|as|at|by|for|in|of|on|or|per|the|to)$/;
+const tc = s => s.split(' · ').map(p => p.replace(/(^|[\s(-])([a-z]+)/g, (m, b, w, i) => b === ' ' && SMALL.test(w) && p[i + m.length] === ' ' ? m : b + w[0].toUpperCase() + w.slice(1))).join(' · ');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const WD1 = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -178,7 +181,8 @@ function habitXp(h) {
 const totalChecks = h => Object.values(db.checks[h.id] || {}).reduce((a, c) => a + (c.n | 0), 0);
 const unitWord = h => h.period === 'day' ? 'day' : h.period;
 
-function describe(h) {
+const describe = h => tc(describeRaw(h));
+function describeRaw(h) {
   if (h.kind === 'task') return h.done ? (h.doneDay === today() ? 'One-time · done today' : 'One-time · done') : 'One-time';
   const t = h.target | 0;
   if (h.period === 'day') return h.mode === 'count' ? `${t} times a day` : 'Every day';
@@ -512,10 +516,10 @@ function habitRow(h) {
   let sub = describe(h);
   if (h.period !== 'day' || h.mode === 'count') sub += ` · ${Math.min(cnt, tg)} of ${tg}${h.period === 'day' ? ' today' : ''}`;
   if (isMet && h.period !== 'day' && !doneToday) sub += ' · done for this ' + h.period;
-  const right = (h.mode === 'count' || h.mode === 'days') && !isMet ? dots(cnt, tg, col) : (st ? `<span class="tag" style="color:${col}">${plural(st, unitWord(h))}</span>` : '');
+  const right = (h.mode === 'count' || h.mode === 'days') && !isMet ? dots(cnt, tg, col) : (st ? `<span class="tag" style="color:${col}">${tc(plural(st, unitWord(h)))}</span>` : '');
   const gl = goalsFor(h).filter(g => !reached(g)).map(g => `<span class="goaltag">→ ${esc(g.name)}</span>`).join('');
   return `<li class="${(h.period === 'day' ? doneToday : isMet) ? 'done' : ''}">${checkBox(h, state, col)}
-    <button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(sub)}${gl}</small></button>${right}</li>`;
+    <button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(tc(sub))}${gl}</small></button>${right}</li>`;
 }
 // is it on the list for a day, and is it finished for that day
 function dueOn(h, d) {
@@ -570,51 +574,51 @@ function carpeRow(h) {
   const label = `${done ? 'Undo' : cap > 1 ? 'Add one' : 'Check off'}: ${h.name}`;
   return `<li class="crow${done ? ' done' : ''}">
     <button class="mark${task ? ' sq' : ''}" data-a="tog" data-id="${esc(h.id)}" aria-pressed="${done}" aria-label="${esc(label)}" style="--c:${col}"><i style="${done ? `background:${paint(rs)}` : ''}">${done ? TICK : u ? u : ''}</i></button>
-    <button class="cname" data-a="${task ? 'edit' : 'open'}" data-id="${esc(h.id)}"><b>${esc(h.name)}</b>${extra}<small>${esc([sub, meta].filter(Boolean).join(' · '))}</small>${gl.length ? `<small class="feeds">Counts toward ${esc(gl.join(', '))}</small>` : ''}</button></li>`;
+    <button class="cname" data-a="${task ? 'edit' : 'open'}" data-id="${esc(h.id)}"><b>${esc(h.name)}</b>${extra}<small>${esc([sub, tc(meta)].filter(Boolean).join(' · '))}</small>${gl.length ? `<small class="feeds">Counts Toward ${esc(gl.join(', '))}</small>` : ''}</button></li>`;
 }
 function viewToday() {
   const d = listDay(), day = ui.scale === 'day';
   const items = day ? [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, d)) : liveHabits().filter(h => !isPaused(h) && (ui.scale === 'month' || h.period !== 'month'));
   const nav = '';
-  if (!items.length) return nav + `<div class="empty center"><p>${!liveHabits().length && !liveTasks().length ? 'Nothing here yet. Add the first habit you want to keep.' : dayOff ? 'Nothing was due yesterday.' : day ? 'Nothing due today.' : 'No habits to show here.'}</p>${dayOff ? '' : '<button class="btn solid" data-a="new">Add a habit</button>'}</div>`;
-  const col = (title, its) => `<section class="ccol"><h3><span>${esc(title.toUpperCase())}</span><span>${its.length ? `${its.filter(h => doneFor(h, d)).length} of ${its.length}` : ''}</span></h3><ul>${its.map(carpeRow).join('') || '<li class="crow none">Nothing here today</li>'}</ul></section>`;
+  if (!items.length) return nav + `<div class="empty center"><p>${!liveHabits().length && !liveTasks().length ? 'Nothing here yet. Add the first habit you want to keep.' : dayOff ? 'Nothing was due yesterday.' : day ? 'Nothing due today.' : 'No habits to show here.'}</p>${dayOff ? '' : '<button class="btn solid" data-a="new">Add a Habit</button>'}</div>`;
+  const col = (title, its) => `<section class="ccol"><h3><span>${esc(title.toUpperCase())}</span><span>${its.length ? `${its.filter(h => doneFor(h, d)).length} of ${its.length}` : ''}</span></h3><ul>${its.map(carpeRow).join('') || '<li class="crow none">Nothing Here Today</li>'}</ul></section>`;
   const other = items.filter(h => !rootsOf(h.cat).length);
   return nav + `<div class="ccols">${rootCats().map((c, i) => col(c.name, items.filter(h => rootsOf(h.cat)[0] === i))).join('')}</div>${other.length ? `<div class="ccols">${col('Other', other)}</div>` : ''}`;
 }
 function emptyState(msg) {
-  return `<div class="empty"><p>${esc(msg || 'Nothing due today.')}</p><button class="btn solid" data-a="new">Add a habit</button></div>`;
+  return `<div class="empty"><p>${esc(msg || 'Nothing due today.')}</p><button class="btn solid" data-a="new">Add a Habit</button></div>`;
 }
 function viewHabits() {
   const all = liveHabits();
   const row = h => {
     const c = cat(h.cat), st = streak(h);
-    return `<li><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}${isPaused(h) ? ' <em>paused</em>' : ''}</span><small>${esc(describe(h))}</small></button>
-      <span class="tag" style="color:${esc(c.color)}">${st ? plural(st, unitWord(h)) : '—'}</span></li>`;
+    return `<li><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}${isPaused(h) ? ' <em>Paused</em>' : ''}</span><small>${esc(describe(h))}</small></button>
+      <span class="tag" style="color:${esc(c.color)}">${st ? tc(plural(st, unitWord(h))) : '—'}</span></li>`;
   };
   const open = liveTasks().filter(t => !t.done), done = liveTasks().filter(t => t.done).slice(-8).reverse();
-  return `<div class="viewhead"><h2>Your habits</h2><span class="count">${all.length ? plural(all.length, 'habit') : ''}</span></div>
+  return `<div class="viewhead"><h2>Your Habits</h2><span class="count">${all.length ? tc(plural(all.length, 'habit')) : ''}</span></div>
     ${all.length ? grouped(all, row) : emptyState('No habits yet.')}
-    <div class="viewhead"><h2>One-time tasks</h2><span class="count">${open.length ? open.length + ' open' : ''}</span></div>
+    <div class="viewhead"><h2>One-Time Tasks</h2><span class="count">${open.length ? open.length + ' Open' : ''}</span></div>
     ${open.length || done.length ? `<ul class="list">${[...open, ...done].map(habitRow).join('')}</ul>` : '<p class="empty-line">No open tasks. Add one with the + at the top.</p>'}
 `;
 }
 function goalCard(g) {
   const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), pct = Math.min(100, Math.round(cur / tgt * 100));
   const p = pace(g), mo = momentum(g);
-  const what = g.type === 'steps' ? `Step ${Math.min(cur + 1, tgt)} of ${tgt}` : g.type === 'streak' ? `${cur} / ${tgt} in a row` : `${cur} / ${tgt}${g.unit ? ' ' + esc(g.unit) : ''}`;
+  const what = g.type === 'steps' ? `Step ${Math.min(cur + 1, tgt)} of ${tgt}` : g.type === 'streak' ? `${cur} / ${tgt} in a Row` : `${cur} / ${tgt}${g.unit ? ' ' + esc(g.unit) : ''}`;
   const links = (g.links || []).map(habitById).filter(Boolean).map(h => `<span class="chip sm" style="--c:${esc(cat(h.cat).color)}"><i></i>${esc(h.name)}</span>`).join('');
-  const meta = g.type === 'streak' ? 'Streak goal' : timeLeft(g);
+  const meta = g.type === 'streak' ? 'Streak Goal' : timeLeft(g);
   return `<button class="goal${reached(g) ? ' reached' : ''}" data-a="goal" data-id="${esc(g.id)}" style="--c:${col}">
-    <span class="goalhead"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())}</span><span class="meta">${reached(g) ? 'Reached ' + esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : esc(meta)}</span></span>
+    <span class="goalhead"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())}</span><span class="meta">${reached(g) ? 'Reached ' + esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : esc(tc(meta))}</span></span>
     <span class="gname">${esc(g.name)}</span>
     <span class="bar"><i style="width:${pct}%;background:${col}"></i></span>
-    <span class="gfoot"><span><b>${what}</b>${p ? ` <span class="${p.bad ? 'bad' : ''}">· ${esc(p.txt)}</span>` : ''}${mo !== null && !reached(g) ? ` <span class="muted">· habits ${mo}% kept</span>` : ''}</span><span class="chips">${links}</span></span>
+    <span class="gfoot"><span><b>${what}</b>${p ? ` <span class="${p.bad ? 'bad' : ''}">· ${esc(tc(p.txt))}</span>` : ''}${mo !== null && !reached(g) ? ` <span class="muted">· Habits ${mo}% Kept</span>` : ''}</span><span class="chips">${links}</span></span>
     ${!(g.links || []).some(habitById) && !reached(g) ? `<span class="suggest">No habit feeds this yet. Open it to add one.</span>` : ''}
   </button>`;
 }
 function viewGoals() {
   const act = liveGoals().filter(g => !reached(g)), done = liveGoals().filter(reached);
-  return `${act.length ? `<p class="count">${act.length} active</p>` : ''}
+  return `${act.length ? `<p class="count">${act.length} Active</p>` : ''}
     ${act.length ? `<div class="goals">${act.map(goalCard).join('')}</div>` : `<div class="empty"><p>Set something to aim for. Goals can count up from your habits, follow a streak, or be a list of steps.</p><button class="btn solid" data-a="newgoal">Add a goal</button></div>`}
     ${done.length ? `<div class="viewhead"><h2>Reached</h2><span class="count">${done.length}</span></div><div class="goals">${done.map(goalCard).join('')}</div>` : ''}`;
 }
@@ -634,13 +638,13 @@ const icon = (i, col) => `<svg class="bicon" viewBox="0 0 48 38" style="--c:${co
 function viewCats(t) {
   const subs = t.cats.filter(c => !isRoot(c)), lost = subs.filter(c => !rootsOf(c.id).length);
   const row = c => { const n = db.habits.filter(h => !h.del && h.cat === c.id).length, rs = rootsOf(c.id);
-    return `<button class="subrow" data-a="editcat" data-id="${esc(c.id)}">${icon(kindOf(c), c.color)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${plural(n, 'habit')}${rs.length > 1 ? ` · shared with ${esc(rootCats()[rs[1]].name)}` : ''}</small></span><span class="tag">Edit</span></button>`; };
+    return `<button class="subrow" data-a="editcat" data-id="${esc(c.id)}">${icon(kindOf(c), c.color)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${tc(plural(n, 'habit'))}${rs.length > 1 ? ` · Shared with ${esc(rootCats()[rs[1]].name)}` : ''}</small></span><span class="tag">Edit</span></button>`; };
   return `${lost.length ? `<div class="rootcard need"><p>${lost.length === 1 ? 'This category needs' : 'These categories need'} a home. Open ${lost.length === 1 ? 'it' : 'each one'} and choose which of the three it belongs to.</p>${lost.map(row).join('')}</div>` : ''}
     ${t.roots.map((c, i) => { const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
       return `<div class="rootcard" style="--c:${c.color}"><div class="roothead"><h3>${esc(c.name.toUpperCase())}</h3><span>Level ${c.lvl}</span></div>
-        <span class="bar"><i style="width:${free}%;background:${c.color}"></i></span><small>${free >= 100 ? 'Its monument stands free' : `Its monument is ${free}% out of the sand`} · ${c.xp} XP</small>
+        <span class="bar"><i style="width:${free}%;background:${c.color}"></i></span><small>${tc(free >= 100 ? 'Its monument stands free' : `Its monument is ${free}% out of the sand`)} · ${c.xp} XP</small>
         ${subs.filter(x => rootsOf(x.id)[0] === i).map(row).join('')}
-        <button class="addsub" data-a="newcat" data-id="${c.id}">+ Add a subcategory</button></div>`; }).join('')}`;
+        <button class="addsub" data-a="newcat" data-id="${c.id}">+ Add a Subcategory</button></div>`; }).join('')}`;
 }
 function parentPick(sel, field) {
   return `<div class="chips">${rootCats().map(c => `<button type="button" class="chip${sel.includes(c.id) ? ' on' : ''}" data-f="${field}" data-v="${c.id}" aria-pressed="${sel.includes(c.id)}" style="--c:${c.color}"><i></i>${esc(c.name)}</button>`).join('')}</div>`;
@@ -674,7 +678,7 @@ function journeyPicker(t) {
     <span class="t"><span class="name">${esc(title)}</span><small>${esc(sub)}</small></span><span class="mbar"><i style="width:${pct}%;background:${col}"></i></span></button>`;
   const gs = liveGoals().slice().sort((a, b) => reached(a) - reached(b));
   return `<div class="jpicks">${row('life', 'The Long Walk', `Level ${t.lvl} · ${PER_LEVEL - xp} XP to ${landmark(t.lvl + 1)}`, xp, '#F7C873')}
-    ${gs.map(g => { const p = goalProgress(g); return row(g.id, g.name, reached(g) ? 'Reached' : `${cat(g.cat).name} · ${g.type === 'steps' ? `step ${Math.min(p.cur + 1, p.tgt)} of ${p.tgt}` : `${p.cur} of ${p.tgt}`}`, reached(g) ? 100 : Math.min(100, Math.round(p.cur / p.tgt * 100)), esc(cat(g.cat).color)); }).join('')}
+    ${gs.map(g => { const p = goalProgress(g); return row(g.id, g.name, reached(g) ? 'Reached' : `${cat(g.cat).name} · ${g.type === 'steps' ? `Step ${Math.min(p.cur + 1, p.tgt)} of ${p.tgt}` : `${p.cur} of ${p.tgt}`}`, reached(g) ? 100 : Math.min(100, Math.round(p.cur / p.tgt * 100)), esc(cat(g.cat).color)); }).join('')}
     ${gs.length ? '' : '<p class="empty-line">Every goal you set gets its own journey here.</p>'}</div>`;
 }
 function goalJourneyPanel(g) {
@@ -683,9 +687,9 @@ function goalJourneyPanel(g) {
   const stops = [...ms.map(m => ({ name: m.name, done: g.type === 'steps' ? m.done : (reached(g) || cur >= (m.n || 0)) })), { name: g.type === 'steps' ? (g.steps || []).slice(-1)[0]?.name || 'Finish' : 'The finish', done: reached(g), fin: true }];
   return `<div><div class="lrow"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${g.type === 'count' ? 'COUNT UP' : g.type.toUpperCase()}</span><span class="bignum" style="color:${col}">${cur}<small style="font-size:.6em;color:var(--holo-mute)">/${tgt}</small></span></div>
       <div class="gname" style="margin:4px 0 8px">${esc(g.name)}</div>
-      <p class="goalstatus">${reached(g) ? 'Reached. The finish is lit.' : `${esc(g.type === 'streak' ? 'Keep the streak going.' : timeLeft(g))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(p.txt)}</span>` : ''}${mo !== null ? ` · habits ${mo}% kept lately` : ''}`}</p></div>
+      <p class="goalstatus">${reached(g) ? 'Reached. The finish is lit.' : `${esc(g.type === 'streak' ? 'Keep the streak going.' : tc(timeLeft(g)))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(tc(p.txt))}</span>` : ''}${mo !== null ? ` · Habits ${mo}% Kept Lately` : ''}`}</p></div>
     <div><span class="lab">LANDMARKS ON THE WAY</span><ol class="stops">${stops.map(st => `<li class="${st.done ? 'done' : ''}${st.fin ? ' fin' : ''}" style="--c:${col}"><i></i>${esc(st.name)}</li>`).join('')}</ol></div>
-    <button class="btn" data-a="goal" data-id="${esc(g.id)}">Open goal</button>`;
+    <button class="btn" data-a="goal" data-id="${esc(g.id)}">Open Goal</button>`;
 }
 function viewJourney(t) {
   const g = selectedJourney();
@@ -718,8 +722,8 @@ function lifePanel(t) {
       ${passed.length ? `<p class="empty-line" style="margin-top:8px">Behind you: ${passed.map(L => esc(landmark(L))).join(' · ')}</p>` : ''}</div>
     <div><div class="lrow"><span class="lab">CLARITY · LAST 14 DAYS</span><span class="bignum">${cl.pct === null ? '—' : cl.pct + '%'}</span></div>
       <div class="clarity">${strip}</div><p class="empty-line">${esc(msg)} Clarity sets how bright your North Star shines.</p></div>
-    <div><div class="lrow"><span class="lab">YOUR YEAR</span><span class="count">last 26 weeks</span></div><div class="yearmap">${cells}</div></div>
-    <div class="stats3"><div><b>${checks}</b><small>Check-ins</small></div><div><b>${bestAny}</b><small>Best streak</small></div><div><b>${liveGoals().filter(reached).length}</b><small>Goals reached</small></div></div>`;
+    <div><div class="lrow"><span class="lab">YOUR YEAR</span><span class="count">Last 26 Weeks</span></div><div class="yearmap">${cells}</div></div>
+    <div class="stats3"><div><b>${checks}</b><small>Check-Ins</small></div><div><b>${bestAny}</b><small>Best Streak</small></div><div><b>${liveGoals().filter(reached).length}</b><small>Goals Reached</small></div></div>`;
 }
 function viewProgress(t) {
   if (ui.prog === 'journey') return viewJourney(t);
@@ -727,7 +731,7 @@ function viewProgress(t) {
   const cats = t.roots.map(c => {
     const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
     return `<div class="catcard" style="border-color:${esc(c.color)}66"><div class="lab" style="color:${esc(c.color)}">${esc(c.name.toUpperCase())} · LEVEL ${c.lvl}</div>
-    <div class="bar"><i style="width:${free}%;background:${esc(c.color)}"></i></div><small>${free >= 100 ? 'Standing free' : `${free}% out of the sand`} · ${c.xp} XP</small></div>`;
+    <div class="bar"><i style="width:${free}%;background:${esc(c.color)}"></i></div><small>${tc(free >= 100 ? 'Standing free' : `${free}% out of the sand`)} · ${c.xp} XP</small></div>`;
   }).join('');
   const top = liveHabits().map(h => ({ h, s: streak(h) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 5);
   const rows = [];
@@ -738,7 +742,7 @@ function viewProgress(t) {
     <div class="catcards">${cats}</div>
     <div class="cards">
       <section class="card"><h3>LAST 7 DAYS</h3><div class="week">${rows.map(r => `<div class="b${r.now ? ' now' : ''}" title="${r.n} done"><div class="track"><div class="bar" style="height:${r.n / mx * 100}%"></div></div>${esc(r.l)}</div>`).join('')}</div></section>
-      <section class="card"><h3>LONGEST STREAKS RIGHT NOW</h3>${top.length ? `<ul class="list slim">${top.map(({ h, s }) => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><span class="t"><span class="name">${esc(h.name)}</span></span><span class="tag">${plural(s, unitWord(h))}</span></li>`).join('')}</ul>` : '<p class="empty-line">Check off a habit to start one.</p>'}</section>
+      <section class="card"><h3>LONGEST STREAKS RIGHT NOW</h3>${top.length ? `<ul class="list slim">${top.map(({ h, s }) => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><span class="t"><span class="name">${esc(h.name)}</span></span><span class="tag">${tc(plural(s, unitWord(h)))}</span></li>`).join('')}</ul>` : '<p class="empty-line">Check off a habit to start one.</p>'}</section>
     </div>`;
 }
 
@@ -757,8 +761,8 @@ function sectionHead() {
     line = hz.left ? `${plural(hz.left, 'check-in')} to clear the haze${hz.bank ? ` · ${hz.bank} XP saved` : ''}` : all ? 'Everything is done. The day is yours.' : tl.n ? `${tl.done} of ${tl.n} done today` : '';
   } else if (ui.view === 'plan') line = `${plural(liveHabits().length, 'habit')} · ${plural(liveGoals().filter(g => !reached(g)).length, 'goal')} in progress`;
   else { const c = clarity().pct; line = `Level ${totals().lvl}${c === null ? '' : ` · clarity ${c}%`}`; }
-  const add = ui.view !== 'plan' ? '' : ui.plan === 'goals' ? '<button class="btn solid newbtn" data-a="newgoal">New goal</button>' : ui.plan === 'cats' ? '<button class="btn solid newbtn" data-a="newcat">New subcategory</button>' : '<button class="btn solid newbtn" data-a="new">New habit</button>';
-  return `<h1>${title}</h1><p class="sline">${esc(line)}</p>
+  const add = ui.view !== 'plan' ? '' : ui.plan === 'goals' ? '<button class="btn solid newbtn" data-a="newgoal">New Goal</button>' : ui.plan === 'cats' ? '<button class="btn solid newbtn" data-a="newcat">New Subcategory</button>' : '<button class="btn solid newbtn" data-a="new">New Habit</button>';
+  return `<h1>${title}</h1><p class="sline">${esc(tc(line))}</p>
     <div class="tabrow"><div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${ui.view === 'today' && ui.scale === 'day' ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : ''}</div>${add}`;
 }
 let homeHtml = '';
@@ -766,9 +770,9 @@ function renderHome(t) {
   const L = World.layout(), w = words(), tl = todayTally(), hz = haze(), cl = clarity().pct, act = liveGoals().filter(g => !reached(g)).length;
   const lines = [tl.n ? `${tl.done} of ${tl.n} done` : 'Nothing due today', `${plural(liveHabits().length, 'habit')}, ${plural(act, 'goal')}`, cl === null ? `Day ${walkDay()}` : `Clarity ${cl}%`];
   const at = [L.sun, L.moon, L.star];
-  const html = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}</small>` : ''}</div>`
+  const html = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">${tc(`Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}`)}</small>` : ''}</div>`
     + VIEWS.map((v, i) => { const sec = SECTIONS[v], b = at[i], pos = L.wide ? `left:${b[0] - 150}px;top:${b[1] - b[2] * 1.45}px;width:300px;--drop:${L.doorY - b[1] + b[2] * 1.45}px` : `left:${b[0] - 56 * L.s}px;right:10px;top:${b[1] - 50 * L.s}px;--in:${112 * L.s}px`;
-      return `<div class="door" data-i="${i}" style="${pos}"><button class="dmain" data-a="go" data-v="${v}"><b>${w.menu[i]}</b><small>${esc(lines[i])}</small></button>
+      return `<div class="door" data-i="${i}" style="${pos}"><button class="dmain" data-a="go" data-v="${v}"><b>${w.menu[i]}</b><small>${esc(tc(lines[i]))}</small></button>
         <div class="dsub">${sec.subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${sec.key}" data-s="${s}">${l}</button>`).join('')}</div></div>`; }).join('');
   if (html !== homeHtml) { homeHtml = html; $('home').innerHTML = html; }   // leave it alone when nothing changed
 }
@@ -1089,15 +1093,15 @@ function renderGoal(s) {
       <button class="chk" data-a="gstep" data-g="${esc(g.id)}" data-s="${esc(st.id)}" aria-label="${st.done ? 'Undo' : 'Done'}: ${esc(st.name)}"><i style="${st.done ? `background:${col};border-color:${col}` : `border-color:${col}`}">${st.done ? CHECK : ''}</i></button>
       <span class="t"><span class="name">${esc(st.name)}</span>${st.due ? `<small class="${!st.done && st.due < today() ? 'bad' : ''}">by ${esc(pday(st.due).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</small>` : ''}</span></li>`).join('')}</ul>` : '';
   const fuel = `<p class="lab">${g.type === 'count' ? 'COUNTING CHECK-INS FROM' : g.type === 'streak' ? 'THE HABIT' : 'FUELED BY YOUR HABITS'}</p>
-    ${hs.length ? `<ul class="list slim">${hs.map(h => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(describe(h))}</small></button><span class="tag" style="color:${esc(cat(h.cat).color)}">${streak(h) ? plural(streak(h), unitWord(h)) : '—'}</span></li>`).join('')}</ul>` : ''}
-    ${g.type !== 'streak' && !reached(g) ? `<button class="btn" data-a="goalhabit" data-id="${esc(g.id)}">+ Add a habit for this goal</button>` : ''}`;
+    ${hs.length ? `<ul class="list slim">${hs.map(h => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><button class="t" data-a="open" data-id="${esc(h.id)}"><span class="name">${esc(h.name)}</span><small>${esc(describe(h))}</small></button><span class="tag" style="color:${esc(cat(h.cat).color)}">${streak(h) ? tc(plural(streak(h), unitWord(h))) : '—'}</span></li>`).join('')}</ul>` : ''}
+    ${g.type !== 'streak' && !reached(g) ? `<button class="btn" data-a="goalhabit" data-id="${esc(g.id)}">+ Add a Habit for This Goal</button>` : ''}`;
   $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${g.type === 'count' ? 'COUNT UP' : g.type.toUpperCase()} GOAL</div><h2 id="sheetTitle">${esc(g.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <div class="bigstreak"><b style="color:${col}">${big}</b><span>${esc(label)}</span></div>
     <div class="bar big"><i style="width:${pct}%;background:${col}"></i></div>
-    <p class="goalstatus">${reached(g) ? `Reached on ${esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}. +${GOAL_XP} XP.` : `${esc(g.type === 'streak' ? 'Keep the streak going.' : timeLeft(g))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(p.txt)}</span>` : ''}${mo !== null ? ` · habits ${mo}% kept lately` : ''}`}</p>
+    <p class="goalstatus">${reached(g) ? `Reached on ${esc(pday(g.doneAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }))}. +${GOAL_XP} XP.` : `${esc(g.type === 'streak' ? 'Keep the streak going.' : tc(timeLeft(g)))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(tc(p.txt))}</span>` : ''}${mo !== null ? ` · Habits ${mo}% Kept Lately` : ''}`}</p>
     ${g.type === 'count' && !reached(g) ? `<div class="btns"><button class="btn" data-a="gplus" data-id="${esc(g.id)}">+1 BY HAND</button><span class="empty-line" style="align-self:center">For progress that isn't a habit check-in.</span></div>` : ''}
     ${steps}${fuel}
-    <div class="btns end"><button type="button" class="btn" data-a="gjourney" data-id="${esc(g.id)}">See its journey</button><button type="button" class="btn" data-a="gdelete" data-id="${esc(g.id)}">Delete</button><button type="button" class="btn solid" data-a="gedit" data-id="${esc(g.id)}">Edit</button></div>`;
+    <div class="btns end"><button type="button" class="btn" data-a="gjourney" data-id="${esc(g.id)}">See Its Journey</button><button type="button" class="btn" data-a="gdelete" data-id="${esc(g.id)}">Delete</button><button type="button" class="btn solid" data-a="gedit" data-id="${esc(g.id)}">Edit</button></div>`;
 }
 function renderDetail(s) {
   const h = db.habits.find(x => x.id === s.id);
@@ -1119,8 +1123,8 @@ function renderDetail(s) {
   const pm = new Date(m.getFullYear(), m.getMonth() - 1, 1), nm = new Date(m.getFullYear(), m.getMonth() + 1, 1);
   $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${esc(describe(h).toUpperCase())}</div><h2 id="sheetTitle">${esc(h.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <div class="bigstreak"><b style="color:${col}">${st}</b><span>${esc((st === 1 ? unitWord(h) : unitWord(h) + 's').toUpperCase())} IN A ROW${isPaused(h) ? ' · PAUSED' : ''}</span></div>
-    <div class="stats3"><div><b>${b}</b><small>Best streak</small></div><div><b>${totalChecks(h)}</b><small>Times done</small></div><div><b>+${habitXp(h)}</b><small>XP earned</small></div></div>
-    <div class="kept"><span>${n30 ? `Kept ${k30} of the last ${plural(n30, unitWord(h))}` : 'Your record starts with the first check-in'}</span><span class="bar"><i style="width:${n30 ? Math.round(k30 / n30 * 100) : 0}%;background:${col}"></i></span></div>
+    <div class="stats3"><div><b>${b}</b><small>Best Streak</small></div><div><b>${totalChecks(h)}</b><small>Times Done</small></div><div><b>+${habitXp(h)}</b><small>XP Earned</small></div></div>
+    <div class="kept"><span>${n30 ? tc(`Kept ${k30} of the last ${plural(n30, unitWord(h))}`) : 'Your record starts with the first check-in'}</span><span class="bar"><i style="width:${n30 ? Math.round(k30 / n30 * 100) : 0}%;background:${col}"></i></span></div>
     ${feeds.length ? `<p class="raises" style="--c:${col}">Raises ${esc(feeds.length > 2 ? `${feeds.slice(0, -1).join(', ')} and ${feeds[feeds.length - 1]}` : feeds.join(' and '))}</p>` : ''}
     <div class="calhead"><button type="button" class="mini" data-a="month" data-m="${pm.getFullYear()}-${pad2(pm.getMonth() + 1)}" aria-label="Previous month">‹</button>
       <span class="lab">${esc(m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }).toUpperCase())}</span>
