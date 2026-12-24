@@ -1,4 +1,4 @@
-// Organization motivation tool: sign-in and sync through Supabase.
+// Viator: sign-in and sync through Supabase.
 // Your habits are stored as one JSON document per user (table omt_user_data).
 // Uses its own Supabase project. Tables are set up by supabase-setup.sql.
 'use strict';
@@ -37,7 +37,7 @@ window.Sync = (() => {
     const legacy = { ...remote.legacy };
     for (const [k, v] of Object.entries(local.legacy)) legacy[k] = Math.max(v | 0, legacy[k] | 0);
     // every top-level list must be merged here, or it is lost on the next pull (goals once were)
-    return { v: 2, cats: byId(local.cats, remote.cats), habits: byId(local.habits, remote.habits), goals: byId(local.goals, remote.goals), checks, legacy };
+    return { v: 2, cats: byId(local.cats, remote.cats), habits: byId(local.habits, remote.habits), goals: byId(local.goals, remote.goals), novas: byId(local.novas, remote.novas), checks, legacy };
   }
   async function pull() {
     if (!user || busy) return;
@@ -92,7 +92,19 @@ window.Sync = (() => {
   }
   async function signOut() {
     status = '';
+    await Remind.off(true).catch(() => {});             // this device's reminder belongs to the account
     await client.auth.signOut().catch(() => {});
+  }
+
+  // ---- daily reminder: one row per device in omt_push; the nudge function sends them ----
+  const FN = SB_URL + '/functions/v1/nudge';
+  async function pushKey() { const r = await fetch(FN, { headers: { apikey: SB_KEY } }); if (!r.ok) throw new Error('off'); const k = (await r.json()).key; if (!k) throw new Error('off'); return k; }
+  async function pushSave(row) { const { error } = await client.from('omt_push').upsert({ user_id: user.id, ...row }); if (error) throw error; }
+  async function pushRemove(endpoint) { if (!user) return; const { error } = await client.from('omt_push').delete().eq('user_id', user.id).eq('endpoint', endpoint); if (error) throw error; }
+  async function pushTest(endpoint) {
+    const { data } = await client.auth.getSession();
+    const r = await fetch(FN, { method: 'POST', headers: { apikey: SB_KEY, authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ test: true, endpoint }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The test didn\'t go through.');
   }
 
   client.auth.onAuthStateChange((event, session) => {
@@ -106,7 +118,7 @@ window.Sync = (() => {
 
   return {
     user: () => user, name, status: () => status, authMsg: () => authMsg, setAuthMsg,
-    signIn, signUp, sendLink, signOut,
+    signIn, signUp, sendLink, signOut, pushKey, pushSave, pushRemove, pushTest,
     changed() { clearTimeout(timer); timer = setTimeout(() => push(false), 800); },
   };
 })();

@@ -1,4 +1,4 @@
-// Organization motivation tool: a habit former.
+// Viator: a habit former.
 // Habits (daily / weekly / monthly; once, a target number, or set days) and one-time tasks,
 // grouped into three categories (Mind, Body, Spirit) and your own subcategories under them.
 // Each category raises its monument out of the sand; the sky and land are drawn by world.js.
@@ -61,25 +61,26 @@ const kindOf = c => { const k = OLD_SHAPES[c.shape] || c.shape, i = KINDS.findIn
 // goals:  [{id, name, cat, type:'count'|'steps'|'streak', target, unit, deadline, links:[habitIds],
 //           manual:{day:n}, steps:[{id,name,due,done,doneDay}], start, doneAt, at, del,
 //           build: a KINDS key if you chose its building (otherwise it's a surprise), notes:{camp:{t,day}}}]
+// novas:  [{id, day, made, gift, base:{catId: xp}, ruins:[goalIds], at, del}]  one for each Aurora Nova; the land grows from the XP earned since the last
 function migrate(o) {
   o = o || {};
   if (o.v === 2) {
     const cats = (o.cats && o.cats.length) ? o.cats : DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT }));
-    return { v: 2, cats, habits: o.habits || [], checks: o.checks || {}, legacy: o.legacy || {}, goals: o.goals || [] };
+    return { v: 2, cats, habits: o.habits || [], checks: o.checks || {}, legacy: o.legacy || {}, goals: o.goals || [], novas: o.novas || [] };
   }
   const habits = (o.tasks || []).map(t => ({
     id: t.id, kind: 'task', name: t.t, cat: 'mind', done: !!t.done, doneDay: t.day || null, legacy: true,
     ts: t.ts || Date.now(), at: t.at || nowIso(), del: !!t.del,
   }));
-  return { v: 2, cats: DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT })), habits, checks: {}, legacy: { ...(o.log || {}) }, goals: [] };
+  return { v: 2, cats: DEFAULT_CATS.map(c => ({ ...c, at: BASE_AT })), habits, checks: {}, legacy: { ...(o.log || {}) }, goals: [], novas: [] };
 }
 function load() { try { return migrate(JSON.parse(localStorage.getItem(STORE))); } catch (e) { return migrate(null); } }
 let db = load();
 function saveLocal() { try { localStorage.setItem(STORE, JSON.stringify(db)); } catch (e) {} }
-let hazeMemo = null;
-function save() { hazeMemo = null; saveLocal(); if (window.Sync) Sync.changed(); }
+let hazeMemo = null, firstsMemo = {};
+function save() { hazeMemo = null; firstsMemo = {}; saveLocal(); if (window.Sync) Sync.changed(); }
 
-let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits', latin: true, motion: 'auto', build: 'surprise' };
+let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits', latin: true, motion: 'auto', build: 'surprise', remind: false, remindAt: 19 * 60 };
 try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_STORE) || '{}') }; } catch (e) {}
 // older saved views map onto the new menu: Habits, Goals and Categories now live under Plan
 if (['habits', 'goals', 'cats'].includes(ui.view)) { ui.plan = ui.view; ui.view = 'plan'; }
@@ -276,10 +277,12 @@ function catXp(id) {
 const legacyXp = () => Object.values(db.legacy).reduce((a, n) => a + (n | 0), 0) * XP_CHECK;
 function totals() {
   const hz = haze(), lc = liveCats();
-  const cats = lc.map(c => { const xp = Math.max(0, catXp(c.id) - (hz.bankCat[c.id] | 0)); return { ...c, xp, lvl: Math.floor(xp / PER_LEVEL) + 1 }; });
+  const base = (lastNova() || {}).base || {};
+  // life: everything ever earned. xp: earned since the last Aurora Nova, which is what raises the land
+  const cats = lc.map(c => { const life = Math.max(0, catXp(c.id) - (hz.bankCat[c.id] | 0)), xp = Math.max(0, life - (base[c.id] | 0)); return { ...c, life, xp, lvl: Math.floor(xp / PER_LEVEL) + 1 }; });
   const orphan = db.habits.filter(h => !lc.some(c => c.id === h.cat)).reduce((a, h) => a + (h.kind === 'habit' ? habitXp(h) : (h.done && !h.legacy && !h.del ? XP_CHECK : 0)), 0);
   const orphanGoals = liveGoals().filter(g => !lc.some(c => c.id === g.cat)).reduce((a, g) => a + goalXp(g), 0);
-  const pts = cats.reduce((a, c) => a + c.xp, 0) + legacyXp() + orphan + orphanGoals;
+  const pts = cats.reduce((a, c) => a + c.life, 0) + legacyXp() + orphan + orphanGoals;
   // a subcategory's XP counts toward its parent, split evenly if it has two
   const roots = ROOTS.map((id, i) => {
     let xp = 0;
@@ -288,6 +291,51 @@ function totals() {
     return { ...cat(id), xp, lvl: Math.floor(xp / PER_LEVEL) + 1 };
   });
   return { pts, lvl: Math.floor(pts / PER_LEVEL) + 1, cats, roots };
+}
+// ---- Aurora Nova: the land begins again, and one part of the world is better for good ----
+const GIFTS = [
+  ['aurora', 'Aurora', 'Curtains of green and violet light move across the sky.'],
+  ['moons', 'A Second Moon', 'A small moon circles the great one.'],
+  ['stars', 'Falling Stars', 'The sky lets go of its stars far more often.'],
+  ['lanterns', 'Lanterns', 'Warm lanterns drift over the land.'],
+];
+const GIFT_ART = ['<path d="M3 30C9 12 13 26 20 12S32 22 45 5v9C33 30 28 20 22 24S10 28 3 36z"/>', '<circle cx="21" cy="21" r="12"/><circle class="lt" cx="39" cy="10" r="4.5"/>', '<path class="lt" d="M10 28l3-5 5-3-5-1z"/><path d="M14 23L44 4 17 26zM24 34L42 21 26 36z"/>', '<path d="M15 12h12l3 16H12zM17 9h8v2h-8z"/><path class="lt" d="M18 16h6l1 9h-8z"/><path d="M34 20h7l2 9H32z" opacity=".6"/>'];
+const giftArt = i => `<svg class="bicon" viewBox="0 0 48 38" style="--c:#FFE7B0;color:#E8A86A" aria-hidden="true">${GIFT_ART[i]}</svg>`;
+const novas = () => (db.novas || []).filter(n => !n.del).sort((a, b) => a.made < b.made ? -1 : 1);
+const lastNova = () => novas().slice(-1)[0] || null;
+const roman = n => { let o = ''; for (const [v, r] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) while (n >= v) { o += r; n -= v; } return o; };
+const giftCounts = () => { const c = GIFTS.map(() => 0); for (const n of novas()) { const i = GIFTS.findIndex(g => g[0] === n.gift); if (i >= 0) c[i]++; } return c; };
+let peek = null;                                      // a gift being previewed on the sky; nothing is saved
+function novaSheet(s) {
+  const t = totals(), ready = novaPart(t) >= 1, have = giftCounts(), n = novas().length + 1, g = s.gift;
+  $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab">${ready ? 'THE NEW DAWN IS HERE' : `${Math.floor(novaPart(t) * 100)}% OF THE WAY`}</div><h2 id="sheetTitle">${novaName()}${n > 1 ? ' ' + roman(n) : ''}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <p class="novatext">The sand takes the land back, in new colors and new shapes. Your monuments sink, ready to rise again, and the city becomes ruins on the horizon. In return, one gift stays in your sky for good.</p>
+    <p class="novatext"><b>You keep everything you've earned:</b> your level, habits, streaks, goals, stars and chronicle.</p>
+    <p class="lab">${ready ? 'CHOOSE A GIFT' : 'THE GIFTS'}</p><div class="gifts">${GIFTS.map(([k, l, d], i) => `<button type="button" class="gift${ready && g === k ? ' on' : ''}" data-a="${ready ? 'giftpick' : 'peek'}" data-id="${k}" ${ready ? `aria-pressed="${g === k}"` : ''}>${giftArt(i)}<span class="t"><b>${l}${have[i] ? ` · ${roman(have[i] + 1)}` : ''}</b><small>${have[i] ? 'You have this. Choosing it again makes it stronger.' : d}</small></span>${ready ? '' : '<span class="tag">Preview</span>'}</button>`).join('')}</div>
+    ${ready ? `<div class="btns end"><button type="button" class="btn" data-a="peek" data-id="${g || GIFTS[0][0]}" ${g ? '' : 'disabled'}>Preview</button><button type="button" class="btn solid" data-a="nova" ${g ? '' : 'disabled'}>Let It Begin</button></div>` : '<p class="empty-line">A preview shows the new world on your sky. Nothing is changed or saved.</p>'}`;
+}
+function startPeek(k) { peek = { gift: k }; closeSheet(); if (ui.view === 'home') render(); else goHome(); }
+function endPeek() { if (!peek) return; peek = null; render(); }
+function peekBar() {
+  const on = peek && ui.view === 'home', el = $('peek'); el.hidden = !on; if (!on) { el.dataset.k = ''; return; }
+  if (el.dataset.k === peek.gift) return; el.dataset.k = peek.gift;
+  const i = GIFTS.findIndex(g => g[0] === peek.gift);
+  el.innerHTML = `<span><small>PREVIEW</small><b>${GIFTS[i][1]}</b></span><button class="btn" data-a="peeknext">Next Gift</button><button class="btn solid" data-a="peekend">End Preview</button>`;
+}
+// the ceremony: light fills the screen, the land changes behind it, and the light lifts
+function beginNova(gift) {
+  const t = totals(); if (novaPart(t) < 1 || !GIFTS.some(g => g[0] === gift)) return;
+  const old = new Set(novas().flatMap(n => n.ruins || [])), n = { id: uid(), day: today(), made: nowIso(), at: nowIso(), gift, base: Object.fromEntries(t.cats.map(c => [c.id, c.life])), ruins: liveGoals().filter(g => reached(g) && !old.has(g.id)).map(g => g.id) };
+  const d = $('dawn'), num = novas().length + 1, calm = isStill();
+  d.innerHTML = `<div><b>${novaName()}${num > 1 ? ' ' + roman(num) : ''}</b><span>${GIFTS.find(g => g[0] === gift)[1]}</span></div>`;
+  d.hidden = false; closeSheet(); void d.offsetWidth; d.classList.add('on');
+  setTimeout(() => {
+    db.novas = [...(db.novas || []), n]; save(); peek = null; if (ui.view === 'home') render(); else goHome();
+    const t0 = Date.now(), wait = () => { if ((!World.settled() || Date.now() - t0 < 2600) && Date.now() - t0 < 12000) { setTimeout(wait, 200); return; }
+      d.classList.remove('on'); setTimeout(() => { d.hidden = true; }, calm ? 0 : 2400);
+      toast('A new world begins.', () => { n.del = true; n.at = nowIso(); save(); render(); }); };
+    wait();
+  }, calm ? 50 : 1700);
 }
 // ---- haze ----
 // Two missed days in a row (habits were due, nothing got done) bring the haze in. Each missed day adds
@@ -371,6 +419,21 @@ const goalBuilding = g => tc(KINDS[goalKind(g)][1].toLowerCase());
 const reachedMsg = gs => `Goal reached: ${gs.map(g => g.name).join(', ')} · +${GOAL_XP} XP. ${gs.length > 1 ? 'New buildings join' : `The ${KINDS[goalKind(gs[0])][1].toLowerCase()} joins`} your city.`;
 const shortDay = d => pday(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
 const STREAK_MARKS = [7, 30, 50, 100, 200, 365];
+const MARK_NAMES = { 7: 'Foundation', 30: 'Pillar', 50: 'Spire', 100: 'Monument', 200: 'Citadel', 365: 'Colossus' };
+const markName = n => MARK_NAMES[n] || `Colossus ${roman(n / 365)}`;
+const ordinal = n => ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'][n] || ord(n);
+// every milestone a habit has ever reached. Breaking a streak never takes one away.
+function firsts(h) { const k = today(); if (firstsMemo.day !== k) firstsMemo = { day: k }; return firstsMemo[h.id] || (firstsMemo[h.id] = streakFirsts(h, STREAK_MARKS)); }
+let mileT = null;
+function celebrate(h, had, x, y) {                    // returns true if this check-in reached a new milestone
+  const now = firsts(h); if (now.length <= had) return false;
+  const m = now[now.length - 1], c = cat(h.cat), el = $('mile'), sky = World.milestone(x, y, rootsOf(h.cat)[0] || 0);
+  el.innerHTML = `<b>${m.n}</b><span>${esc(unitWord(h).toUpperCase())}S IN A ROW</span><h2>${markName(m.n)}</h2><p>${esc(h.name)}<br>Its star gains ${now.length === 1 ? 'its first' : `a ${ordinal(now.length)}`} companion, for good.</p>`;
+  el.style.setProperty('--c', c.color); clearTimeout(mileT);
+  mileT = setTimeout(() => { el.hidden = false; void el.offsetWidth; el.classList.add('on'); mileT = setTimeout(hideMile, 5200); }, sky ? 1250 : 0);
+  return true;
+}
+function hideMile() { clearTimeout(mileT); const el = $('mile'); el.classList.remove('on'); mileT = setTimeout(() => { el.hidden = true; }, isStill() ? 0 : 700); }
 // the day a count goal passed n
 function countDay(g, n) {
   const per = {};
@@ -418,7 +481,7 @@ const seedOf = id => { let n = 3; for (const c of id) n = (n * 33 + c.charCodeAt
 function goalTrail(g, t) {
   const r = rootsOf(g.cat)[0] || 0;
   return { key: g.id, p: goalPart(g), kind: goalKind(g), surprise: hidden(g), done: reached(g), sun: daylight(g), life: worldState(t).third[r], haze: reached(g) ? 0 : haze().amount, glow: GLOWS[r], seed: seedOf(g.id),
-    camps: goalCamps(g).map(m => ({ f: +m.f.toFixed(4), done: !!m.done })), still: isStill() };
+    world: novas().length, camps: goalCamps(g).map(m => ({ f: +m.f.toFixed(4), done: !!m.done })), still: isStill() };
 }
 // the Long Walk ends where all three monuments stand free: the new dawn
 const novaParts = t => t.roots.map(r => Math.min(1, r.xp / PER_LEVEL / FULL));
@@ -426,19 +489,20 @@ const novaPart = t => novaParts(t).reduce((a, b) => a + b, 0) / 3;
 const novaName = () => ui.latin ? 'Aurora Nova' : 'New Dawn';
 function lifeTrail(t) {
   const p = novaPart(t), c = clarity().pct;
-  return { key: 'life', p, kind: 9, surprise: false, done: p >= 1, sun: c === null ? 0.8 : 0.25 + 0.75 * c / 100, life: worldState(t).life, haze: haze().amount, glow: [2.7, 1.75, .9], seed: 4.2, camps: [.25, .5, .75].map(f => ({ f, done: p >= f })), still: isStill() };
+  return { key: 'life', p, kind: 9, surprise: false, done: p >= 1, sun: c === null ? 0.8 : 0.25 + 0.75 * c / 100, life: worldState(t).life, haze: haze().amount, glow: [2.7, 1.75, .9], seed: 4.2 + novas().length * 1.3, world: novas().length, camps: [.25, .5, .75].map(f => ({ f, done: p >= f })), still: isStill() };
 }
 // ---- the chronicle: real moments, worked out from what you've done ----
 function chronicle() {
   const out = [], add = (d, t, c, s, q) => { if (d) out.push({ d, t, c, s, q }); };
   const fd = firstDay();
   if (db.habits.length || liveGoals().length || Object.keys(db.legacy).length) add(fd, 'The walk began', '#FFE7B0');
-  for (const h of liveHabits()) for (const x of streakFirsts(h, STREAK_MARKS)) add(x.day, `${x.n} ${unitWord(h)}s in a row`, cat(h.cat).color, h.name);
+  for (const h of liveHabits()) for (const x of firsts(h)) add(x.day, `${x.n} ${unitWord(h)}s in a row`, cat(h.cat).color, `${markName(x.n)} · ${h.name}`);
   for (const g of liveGoals()) {
     const col = cat(g.cat).color;
     for (const m of goalCamps(g)) if (m.note) add(m.day || m.note.day, `Camp at ${m.name}`, col, g.name, m.note.t);
     if (reached(g)) add(g.doneAt, `Reached ${g.name}`, col, `The ${KINDS[goalKind(g)][1].toLowerCase()} joined your city`, ((g.notes || {}).end || {}).t);
   }
+  novas().forEach((n, i) => { const g = GIFTS.find(x => x[0] === n.gift); add(n.day, `${novaName()}${i ? ' ' + roman(i + 1) : ''}`, '#FFE7B0', g ? `A new world, with a gift: ${g[1]}` : 'A new world'); });
   for (const d of haze().cleared) add(d, 'The haze cleared', '#E8A86A');
   return out.map((x, i) => ({ ...x, i })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.i - a.i);
 }
@@ -462,6 +526,8 @@ function todayTally(d = now()) {
   return { n: items.length, done: items.filter(h => doneFor(h, d)).length };
 }
 function worldState(t) {
+  const ruins = new Set(novas().flatMap(n => n.ruins || [])), gifts = giftCounts();
+  if (peek) { gifts[GIFTS.findIndex(g => g[0] === peek.gift)]++; t = { ...t, roots: t.roots.map(r => ({ ...r, xp: 0 })), cats: t.cats.map(c => ({ ...c, xp: 0 })) }; }
   const v = t.roots.map(r => r.xp / PER_LEVEL), part = v.map(x => Math.min(1, x / FULL)), x = (part[0] + part[1] + part[2]) / 3;
   const rise = part.map(p => Math.pow(p, 0.85)), tl = todayTally(), hz = haze(), cl = clarity().pct;
   const act = liveGoals().filter(g => !reached(g)), got = liveGoals().filter(reached).length;
@@ -472,13 +538,14 @@ function worldState(t) {
     return { type: kindOf(c), ra: rs[0], rb: rs[rs.length - 1], stone: stoneOf(c), light: lampOf(c), rise: Math.max(...rs.map(i => rise[i]), Math.pow(Math.min(1, c.xp / PER_LEVEL / SUB_FULL), 0.8)) };
   });
   return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, mons: { s: t.roots.map(stoneOf), l: t.roots.map(lampOf) }, goals: got,
-    builds: liveGoals().filter(reached).sort((a, b) => a.doneAt < b.doneAt ? -1 : a.doneAt > b.doneAt ? 1 : 0).map(goalKind),   // the city, in the order it was built
+    builds: liveGoals().filter(reached).sort((a, b) => a.doneAt < b.doneAt ? -1 : a.doneAt > b.doneAt ? 1 : 0).map(g => goalKind(g) + (peek || ruins.has(g.id) ? 100 : 0)),   // 100 and up: ruins from before the last dawn
+    gifts, world: novas().length + (peek ? 1 : 0),
     haze: hz.amount,
     values: [tl.n ? tl.done / tl.n : 0, Math.min(0.97, Math.max(0.08, moon)), (0.55 + 0.4 * (cl === null ? 0.4 : cl / 100)) * (1 - 0.6 * hz.amount)] };
 }
 function starList() {
   const gs = liveGoals().filter(g => !reached(g));
-  return liveHabits().map(h => ({ cat: rootsOf(h.cat)[0] || 0, goal: gs.findIndex(g => (g.links || []).includes(h.id)), r: 1.6 + Math.min(1.5, streak(h) / 20) }));
+  return liveHabits().map(h => ({ cat: rootsOf(h.cat)[0] || 0, goal: gs.findIndex(g => (g.links || []).includes(h.id)), r: 1.6 + Math.min(1.5, streak(h) / 20), m: firsts(h).length }));
 }
 const starNames = () => rootCats().map(c => c.name.toUpperCase());
 
@@ -729,7 +796,7 @@ function trailLine(g, t) {
 }
 function viewJourney(t) {
   const g = selectedJourney(), p = g ? goalPart(g) : novaPart(t), pc = Math.floor(p * 100 + 1e-6), camps = g ? goalCamps(g) : [.25, .5, .75].map(f => ({ f, done: p >= f }));
-  return `<div class="walkbox" id="trail"><div class="walkhead"><b>${pc}%</b><span>${esc(g ? g.name : `The Long Walk · Day ${walkDay()}`)}</span></div></div>
+  return `<div class="walkbox" id="trail"><div class="walkhead"><b>${pc}%</b><span>${esc(g ? g.name : `The Long Walk · Day ${walkDay()}${novas().length ? ` · Dawn ${roman(novas().length + 1)}` : ''}`)}</span></div></div>
     <div class="road" style="--c:${g ? esc(cat(g.cat).color) : '#F7C873'}"><span class="rail"><i style="width:${(p * 100).toFixed(1)}%"></i>${camps.map(m => `<u class="${m.done ? 'on' : ''}" style="left:${(m.f * 100).toFixed(1)}%"></u>`).join('')}<u class="end${p >= 1 ? ' on' : ''}" style="left:100%"></u></span><p>${esc(trailLine(g, t))}</p></div>
     ${journeyPicker(t)}${g ? goalJourneyPanel(g) : lifePanel(t)}`;
 }
@@ -765,7 +832,8 @@ function lifePanel(t) {
   const msg = cl.pct === null ? 'Add a daily habit and your star brightens as you keep it.' : cl.pct >= 80 ? 'Strong and steady.' : cl.pct >= 50 ? 'Getting there. A few more full days will lift it.' : 'One habit today starts to lift it.';
   return `<div><span class="lab">AT THE END OF THE ROAD</span><div class="gname" style="margin:4px 0 6px">${novaName()}</div>
       <p class="empty-line">${novaPart(t) >= 1 ? 'All three monuments stand free. You have reached the new dawn.' : 'The new dawn, where the land begins again. You reach it when all three monuments stand free of the sand.'}</p>
-      <div class="nova">${t.roots.map((r, i) => `<div><span>${esc(r.name)}</span><span class="bar"><i style="width:${(parts[i] * 100).toFixed(1)}%;background:${r.color}"></i></span><small>${Math.floor(parts[i] * 100)}%</small></div>`).join('')}</div></div>
+      <div class="nova">${t.roots.map((r, i) => `<div><span>${esc(r.name)}</span><span class="bar"><i style="width:${(parts[i] * 100).toFixed(1)}%;background:${r.color}"></i></span><small>${Math.floor(parts[i] * 100)}%</small></div>`).join('')}</div>
+      <button class="btn${novaPart(t) >= 1 ? ' solid' : ''}" style="margin-top:14px" data-a="novasheet">${novaPart(t) >= 1 ? `Begin ${novaName()}` : "See What's Waiting"}</button></div>
     <div><span class="lab">THE CHRONICLE</span>${ev.length ? `<ol class="chron">${show.map(e => `<li style="--c:${esc(e.c)}"><time datetime="${e.d}">${esc(shortDay(e.d))}</time><div><b>${esc(e.t)}</b>${e.s ? `<small>${esc(e.s)}</small>` : ''}${e.q ? `<q>${esc(e.q)}</q>` : ''}</div></li>`).join('')}</ol>${ev.length > 8 ? `<button class="addsub" data-a="chron">${chronAll ? 'Show Fewer' : `Show All ${ev.length} Moments`}</button>` : ''}` : '<p class="empty-line">Your first moments will be written here.</p>'}</div>
     <div><div class="lrow"><span class="lab">CLARITY · LAST 14 DAYS</span><span class="bignum">${cl.pct === null ? '—' : cl.pct + '%'}</span></div>
       <div class="clarity">${strip}</div><p class="empty-line">${esc(msg)} Clarity sets how bright your North Star shines.</p></div>
@@ -783,7 +851,7 @@ function viewProgress(t) {
   for (let i = 6; i >= 0; i--) { const d = addDays(now(), -i); rows.push({ l: d.toLocaleDateString(undefined, { weekday: 'narrow' }), n: doneOn(dstr(d)), now: !i }); }
   const mx = Math.max(1, ...rows.map(r => r.n));
   return `<p class="count">Level ${t.lvl} · ${t.pts} XP</p>
-    <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}. Each monument stands free at level ${FULL}, and brings back its third of the land on the way.</p>
+    <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}.${novas().length ? ' The land grows from what you earn after each new dawn.' : ''} Each monument stands free at level ${FULL}, and brings back its third of the land on the way.</p>
     <p class="lab">YOUR BUILDINGS</p><div class="rows">${rows0}</div>
     <div class="cards">
       <section class="card"><h3>LAST 7 DAYS</h3><div class="week">${rows.map(r => `<div class="b${r.now ? ' now' : ''}" title="${r.n} done"><div class="track"><div class="bar" style="height:${r.n / mx * 100}%"></div></div>${esc(r.l)}</div>`).join('')}</div></section>
@@ -857,12 +925,14 @@ function render() {
   }
   if (!booted) { booted = true; World.boot({ state: worldState(t), habits: starList(), names: starNames(), focus: i, still: isStill(), onLayout: render }); }
   else { World.update(worldState(t), starList(), starNames()); World.focus(i); }
+  peekBar();
   renderAccount();
   if (sheetState && (sheetState.type === 'detail' || sheetState.type === 'goal')) renderSheet();
 }
 // moving between the sky and a section; the phone's back button returns to the sky
 function go(v, key, sub) {
   const was = ui.view;
+  if (v !== 'home') peek = null;
   ui.view = v; if (key) ui[key] = sub; if (v !== 'today' || was === 'home') dayOff = 0;
   if (was === 'home' && v !== 'home') { clearTimeout(tidy); if (!(history.state && history.state.omt)) history.pushState({ omt: v }, ''); }
   render(); if (v !== 'home') $('view').scrollTop = 0;
@@ -878,6 +948,50 @@ function goHome() {
 window.addEventListener('popstate', () => { if (quiet) { quiet = false; return; } clearTimeout(tidy); if (sheetState) closeSheet(); if (ui.view !== 'home') go('home'); });
 const toTop = () => { $('view').scrollTop = 0; };
 
+// ---- the daily reminder ----
+// Settings are kept per device: the browser holds the subscription, Supabase holds when to send (see supabase/functions/nudge).
+window.Remind = (() => {
+  const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let busy = false, msg = '', bad = false;
+  const get = async () => { if (!can) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; };
+  const say = (m, b) => { msg = m; bad = !!b; draw(); };
+  const row = sub => { const j = sub.toJSON(); return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', at_min: ui.remindAt }; };
+  const bytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  async function on() {
+    if (busy) return; busy = true; say('Turning on…');
+    try {
+      if (await Notification.requestPermission() !== 'granted') { say('Notifications are blocked for this app. Allow them in your browser or phone settings, then try again.', true); return; }
+      let key; try { key = await Sync.pushKey(); } catch (e) { say('Reminders aren\'t switched on in Supabase yet.', true); return; }
+      const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('The app is still installing. Reload and try again.')), 8000))]);
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) !== String(bytes(key))) { await sub.unsubscribe(); sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
+      await Sync.pushSave(row(sub)); ui.remind = true; saveUi(); say('');
+    } catch (e) { say(`Couldn't turn it on: ${e.message || e}`, true); } finally { busy = false; draw(); }
+  }
+  async function off(quiet) {
+    const sub = await get().catch(() => null);
+    try { if (sub) { await Sync.pushRemove(sub.endpoint); await sub.unsubscribe(); } ui.remind = false; saveUi(); if (!quiet) say(''); }
+    catch (e) { if (!quiet) say(`Couldn't turn it off: ${e.message || e}`, true); }
+  }
+  async function time(v) {
+    const m = /^(\d\d):(\d\d)$/.exec(v); if (!m) return; ui.remindAt = m[1] * 60 + +m[2]; saveUi();
+    if (!ui.remind) return;
+    // a new time may still come today, so today counts as not yet sent
+    try { const sub = await get(); if (sub) { await Sync.pushSave({ ...row(sub), last_day: null }); say('Saved.'); } } catch (e) { say(`Couldn't save the time: ${e.message || e}`, true); }
+  }
+  async function test() { say('Sending…'); try { const sub = await get(); if (!sub) throw new Error('Turn the reminder off and on again.'); await Sync.pushTest(sub.endpoint); say('Sent. It should arrive in a moment.'); } catch (e) { say(e.message || String(e), true); } }
+  function draw() {
+    const el = $('remind'); if (!el) return;
+    const t = `${pad2(Math.floor(ui.remindAt / 60))}:${pad2(ui.remindAt % 60)}`, note = msg ? `<p class="empty-line${bad ? ' bad' : ''}" role="status">${esc(msg)}</p>` : '';
+    if (!can) { el.innerHTML = `<p class="empty-line">${apple ? 'On an iPhone or iPad, add the app to your Home Screen first: in Safari, tap Share, then Add to Home Screen. Open it from there and come back to this page.' : 'This browser can\'t show reminders.'}</p>`; return; }
+    if (!signedIn()) { el.innerHTML = '<p class="empty-line">Sign in below to get one reminder a day, listing what\'s still left.</p>'; return; }
+    el.innerHTML = `<div class="remind"><label for="remindAt">Every day at</label><input id="remindAt" type="time" value="${t}"><button type="button" class="btn${ui.remind ? '' : ' solid'}" data-a="${ui.remind ? 'remoff' : 'remon'}" ${busy ? 'disabled' : ''}>${ui.remind ? 'Turn Off' : 'Turn On'}</button>${ui.remind ? '<button type="button" class="btn" data-a="remtest">Send a Test</button>' : ''}</div>
+      <p class="empty-line">${ui.remind ? 'One reminder on this device, up to 15 minutes after that time. Nothing is sent on days when everything is done.' : 'One notification listing what\'s still left. Nothing is sent on days when everything is done.'}</p>${note}`;
+  }
+  return { on, off, time, test, draw };
+})();
 function settingsSheet() {
   $('sheetInner').innerHTML = `<div class="sheethead"><h2 id="sheetTitle">Settings</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <p class="lab">TITLES</p>${seg('latin', [['1', 'LATIN'], ['0', 'ENGLISH']], ui.latin ? '1' : '0')}
@@ -885,12 +999,14 @@ function settingsSheet() {
     <p class="empty-line">${ui.motion === 'auto' && deviceStill() ? 'Your device asks apps for less motion, so the sky is holding still. Choose On to see it move.' : isStill() ? 'The sky holds still and changes happen at once.' : 'The sky moves, and sparks fly when you check things off.'}</p>
     <p class="lab">GOAL BUILDINGS</p>${seg('build', [['surprise', 'SURPRISE ME'], ['choose', 'LET ME CHOOSE']], ui.build)}
     <p class="empty-line">${ui.build === 'choose' ? 'Pick the building when you add or edit a goal. It waits on the horizon of its journey.' : 'Each goal\'s building stays hidden in blowing sand until you arrive.'}</p>
+    <p class="lab">DAILY REMINDER</p><div id="remind"></div>
     ${World.problem() ? `<p class="empty-line bad">${esc(World.problem())}</p>` : ''}
     ${World.fps() ? `<p class="empty-line">Last move: ${World.fps()} frames a second, longest gap ${World.worst()} ms, ${Math.round(World.quality().all * 100)}% sharpness.</p>` : ''}
     <section id="account" class="account"></section>`;
-  renderAccount(true);
+  Remind.draw(); renderAccount(true);
 }
 function renderAccount(force) {
+  if (!force && $('remind') && document.activeElement !== $('remindAt')) Remind.draw();
   $('acctLink').setAttribute('aria-label', signedIn() ? 'Settings and account' : 'Settings and sign in');
   const el = $('account'); if (!el) return;
   if (!force && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // don't wipe what is being typed
@@ -927,9 +1043,9 @@ function setUnits(h, day, n) {
   if (!db.checks[h.id]) db.checks[h.id] = {};
   db.checks[h.id][day] = { n, at: nowIso() };
 }
-function toggle(id) {
+function toggle(id, at) {
   const h = db.habits.find(x => x.id === id); if (!h) return;
-  const before = totals(), hz0 = haze();
+  const before = totals(), hz0 = haze(), had = h.kind === 'habit' ? firsts(h).length : 0;
   let bonus = false;
   if (h.kind === 'task') {
     h.done = !h.done; h.doneDay = h.done ? today() : null; h.legacy = false; h.at = nowIso();
@@ -943,6 +1059,7 @@ function toggle(id) {
   save();
   const after = totals(), gained = after.pts - before.pts, c = cat(h.cat);
   const hz1 = haze();
+  if (h.kind === 'habit' && celebrate(h, had, at ? at[0] : innerWidth / 2, at ? at[1] : innerHeight * .8)) { toastWait = 0; if (newly.length) setTimeout(() => toast(reachedMsg(newly)), 7600); render(); return 'milestone'; }
   if (newly.length) { toast(reachedMsg(newly)); render(); return; }
   if (hz0.left && !hz1.left) { toast(gained > 0 ? `The haze has cleared. +${gained} XP landed.` : 'The haze has cleared.'); render(); return; }
   if (hz1.left) { if (hz1.left < hz0.left) toast(`${plural(hz1.left, 'check-in')} until the haze clears · ${hz1.bank} XP saved`); render(); return; }
@@ -983,7 +1100,7 @@ function blankForm(kind) {
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'look') lookSheet(s); else if (s.type === 'settings') settingsSheet(); else if (s.type === 'note') noteSheet(s); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'look') lookSheet(s); else if (s.type === 'settings') settingsSheet(); else if (s.type === 'note') noteSheet(s); else if (s.type === 'nova') novaSheet(s); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -1175,6 +1292,7 @@ function renderDetail(s) {
     <div class="stats3"><div><b>${b}</b><small>Best Streak</small></div><div><b>${totalChecks(h)}</b><small>Times Done</small></div><div><b>+${habitXp(h)}</b><small>XP Earned</small></div></div>
     <div class="kept"><span>${n30 ? tc(`Kept ${k30} of the last ${plural(n30, unitWord(h))}`) : 'Your record starts with the first check-in'}</span><span class="bar"><i style="width:${n30 ? Math.round(k30 / n30 * 100) : 0}%;background:${col}"></i></span></div>
     ${feeds.length ? `<p class="raises" style="--c:${col}">Raises ${esc(feeds.length > 2 ? `${feeds.slice(0, -1).join(', ')} and ${feeds[feeds.length - 1]}` : feeds.join(' and '))}</p>` : ''}
+    <p class="lab">MILESTONES</p><ol class="marks" style="--c:${col}">${[...STREAK_MARKS, ...firsts(h).filter(x => x.n > 365).map(x => x.n)].map(n => { const f = firsts(h).find(x => x.n === n); return `<li class="${f ? 'on' : ''}"><b>${n}</b><span>${markName(n)}</span><small>${f ? esc(shortDay(f.day)) : `${esc(unitWord(h))}s`}</small></li>`; }).join('')}</ol>
     <div class="calhead"><button type="button" class="mini" data-a="month" data-m="${pm.getFullYear()}-${pad2(pm.getMonth() + 1)}" aria-label="Previous month">‹</button>
       <span class="lab">${esc(m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }).toUpperCase())}</span>
       <button type="button" class="mini" data-a="month" data-m="${nm.getFullYear()}-${pad2(nm.getMonth() + 1)}" ${nm > now() ? 'disabled' : ''} aria-label="Next month">›</button></div>
@@ -1186,16 +1304,17 @@ function renderDetail(s) {
 function toggleDay(id, day) {
   const h = db.habits.find(x => x.id === id); if (!h) return;
   if (day < yesterday() || day > today()) return;
-  const u = units(h, day), cap = dayCap(h);
+  const u = units(h, day), cap = dayCap(h), had = firsts(h).length;
   setUnits(h, day, u < cap ? u + 1 : 0);
   if (u < cap && day < (h.start || day)) { h.start = day; h.at = nowIso(); }  // filling in days before the habit was added
   const newly = checkGoals();
-  save(); render();
+  save(); if (celebrate(h, had, innerWidth / 2, innerHeight * .8)) closeSheet(); render();
   if (newly.length) toast(reachedMsg(newly));
 }
 
 // ---- events ----
 document.addEventListener('click', e => {
+  if (e.target.closest('#mile')) { hideMile(); return; }
   if (e.target.id === 'sheet') { closeSheet(); return; }
   if (e.target.id === 'signOut') { Sync.signOut(); return; }
   if (e.target.closest('#acctLink')) { openSheet({ type: 'settings' }); return; }
@@ -1220,8 +1339,8 @@ document.addEventListener('click', e => {
   if (a === 'tog') {
     const h = db.habits.find(x => x.id === id), box = b.getBoundingClientRect(), n = h ? (h.kind === 'task' ? +h.done : units(h, dstr(listDay()))) : 0;
     toastWait = h && World.running() && !isStill() ? 1500 : 0;
-    toggle(id); toastWait = 0;
-    if (h && (h.kind === 'task' ? +h.done : units(h, dstr(listDay()))) > n) World.spark(box.left + box.width / 2, box.top + box.height / 2, rootsOf(h.cat));
+    const big = toggle(id, [box.left + box.width / 2, box.top + box.height / 2]) === 'milestone'; toastWait = 0;
+    if (!big && h && (h.kind === 'task' ? +h.done : units(h, dstr(listDay()))) > n) World.spark(box.left + box.width / 2, box.top + box.height / 2, rootsOf(h.cat));
   }
   else if (a === 'open') { const h = db.habits.find(x => x.id === id); if (h && h.kind === 'habit') openSheet({ type: 'detail', id }); }
   else if (a === 'journey') { ui.journey = id; saveUi(); render(); toTop(); }
@@ -1235,6 +1354,15 @@ document.addEventListener('click', e => {
   else if (a === 'close') closeSheet();
   else if (a === 'note') openSheet({ type: 'note', id, k: b.dataset.k });
   else if (a === 'rmnote') saveNote('');
+  else if (a === 'remon') Remind.on();
+  else if (a === 'remoff') Remind.off();
+  else if (a === 'remtest') Remind.test();
+  else if (a === 'novasheet') openSheet({ type: 'nova' });
+  else if (a === 'giftpick') { sheetState.gift = id; const y = $('sheet').scrollTop; renderSheet(); $('sheet').scrollTop = y; const b2 = $('sheetInner').querySelector(`[data-a=giftpick][data-id="${id}"]`); if (b2) b2.focus({ preventScroll: true }); }
+  else if (a === 'peek') startPeek(id);
+  else if (a === 'peeknext') { peek = { gift: GIFTS[(GIFTS.findIndex(g => g[0] === peek.gift) + 1) % GIFTS.length][0] }; render(); }
+  else if (a === 'peekend') endPeek();
+  else if (a === 'nova') beginNova(sheetState.gift);
   else if (a === 'chron') { chronAll = !chronAll; const y = $('view').scrollTop; render(); $('view').scrollTop = y; }
   else if (a === 'edit') {
     const h = db.habits.find(x => x.id === id);
@@ -1281,6 +1409,7 @@ document.addEventListener('click', e => {
     toast(`Removed ${c.name}.`, () => { c.del = false; c.at = nowIso(); save(); render(); });
   }
 });
+document.addEventListener('change', e => { if (e.target.id === 'remindAt') Remind.time(e.target.value); });
 document.addEventListener('submit', e => {
   const f = e.target.id;
   if (f === 'habitForm') { e.preventDefault(); submitForm(); }
@@ -1295,7 +1424,7 @@ document.addEventListener('submit', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (sheetState) closeSheet(); else if (ui.view !== 'home') goHome(); return; }
+  if (e.key === 'Escape') { if (!$('mile').hidden) hideMile(); else if (peek) endPeek(); else if (sheetState) closeSheet(); else if (ui.view !== 'home') goHome(); return; }
   if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey || sheetState) return;
   const tag = (document.activeElement && document.activeElement.tagName) || '';
   if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
@@ -1305,7 +1434,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // Called by sync.js when the account or synced data changes.
 window.App = {
-  get db() { return db; }, set db(v) { db = v; },
+  get db() { return db; }, set db(v) { db = v; hazeMemo = null; firstsMemo = {}; },
   migrate, saveLocal, totals, render, renderStats: render,
   authChanged() { render(); },
 };

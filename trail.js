@@ -3,7 +3,7 @@
 // as the world, then kept as a picture. Only the figure, the dust and the glow are redrawn after that.
 'use strict';
 const TRAIL_FS = HUB_COMMON + HUB_KIT + `
-uniform float uD, uKind, uSize, uOff, uSeed, uLife, uDay, uDone; uniform vec3 uSun, uGlow; uniform vec4 uCamp[6];
+uniform float uD, uKind, uSize, uOff, uSeed, uLife, uDay, uDone; uniform vec3 uSun, uGlow, uSand; uniform vec4 uCamp[6];
 const float F=1.15, CAM=5.2;
 float way(float z){ float u=clamp((z-14.)/(uD-14.),0.,1.); return mix(-4.,.18*uD,u)+min(20.,uD*.06)*sin(u*9.+uSeed)*u*(1.-u)*4.; }
 float land(vec2 p){
@@ -38,9 +38,9 @@ vec3 shade(vec2 px){
     if(id<.5){ float h0=land(q.xz); n=normalize(vec3(h0-land(q.xz+vec2(e*2.,0.)),e*2.,h0-land(q.xz+vec2(0.,e*2.)))); vec2 rp=vec2(q.x,q.z+uOff); rp+=vec2(ns(rp*.35)*1.5,ns(rp*.22+9.)*2.2); float rip=cos(rp.y*4.2+rp.x*1.5+ns(rp*.12)*5.); n=normalize(n+vec3(.05,0.,.13)*rip*(1.-smoothstep(20.,110.,t))); }
     else { vec2 k=vec2(1.,-1.); n=normalize(k.xyy*map(q+k.xyy*e).x+k.yyx*map(q+k.yyx*e).x+k.yxy*map(q+k.yxy*e).x+k.xxx*map(q+k.xxx*e).x); }
     vec3 L=normalize(vec3(uSun.x,uSun.y*.9+.16,uSun.z)); float nl=max(dot(n,L),0.), sh=nl>0.?shadow(q+n*max(.08,e*2.),L):0., ao=clamp(.45+map(q+n*2.).x*.4,0.,1.);
-    vec3 a=vec3(.74,.40,.20)*(.86+.28*ns((q.xz+vec2(0.,uOff))*.09));
+    vec3 a=uSand*(.86+.28*ns((q.xz+vec2(0.,uOff))*.09));
     if(id<.5){ float dx=abs(q.x-way(q.z)); vec2 w=vec2(q.x,q.z+uOff); float veg=smoothstep(.0,.25,uLife*1.5-.35-ns(w*.05+70.)*.7-.3*smoothstep(3.5,1.5,dx)); a=mix(a,mix(vec3(.22,.44,.09),vec3(.58,.60,.14),ns(w*.09+33.))*(.7+.6*ns(w*2.3)),veg*.9);
-      float tr=smoothstep(1.25+t*.004,.5,dx)*smoothstep(uD-4.,uD-26.,q.z); a=mix(a,vec3(.98,.66,.40),tr*.55); a*=1.-.35*tr*smoothstep(.55,.7,ns(vec2(q.x*2.6,(q.z+uOff)*1.5)))*(1.-smoothstep(25.,60.,t)); }
+      float tr=smoothstep(1.25+t*.004,.5,dx)*smoothstep(uD-4.,uD-26.,q.z); a=mix(a,uSand*1.35+.06,tr*.55); a*=1.-.35*tr*smoothstep(.55,.7,ns(vec2(q.x*2.6,(q.z+uOff)*1.5)))*(1.-smoothstep(25.,60.,t)); }
     else if(id<1.5) a=stone(0.,.3+uLife*.6)*(.7+.5*ns(vec2(dot(q.xz,vec2(.7)),q.y*.4)));
     else if(id<2.5) a=vec3(.80,.55,.36); else a=vec3(.16,.09,.06);
     col=a*(dusk(vec3(2.6,1.6,.85))*nl*sh+dusk(mix(vec3(.62,.36,.27),vec3(.55,.58,.56),uLife))*(.6+.4*n.y)*ao);
@@ -83,16 +83,16 @@ window.Trail = (() => {
   function plan(){
     const c=cfg, D=dist(c.p), el=lerp(.012,.165,c.sun), l=Math.hypot(.24,el,.6);
     const camps=c.camps.map((m)=>({ z:AT+6+LEN*(m.f-c.p), lit:m.done })).filter((m)=>m.z>11&&m.z<D-24).sort((a,b)=>a.z-b.z).slice(0,6);
-    return { c, D, sun:[.24/l,el/l,.6/l], camps, x:way(AT,D,c.seed), dx:way(D,D,c.seed), size:c.kind===9?40:27 };
+    return { c, D, sun:[.24/l,el/l,.6/l], camps, x:way(AT,D,c.seed), dx:way(D,D,c.seed), size:c.kind===9?33:27 };
   }
   function begin(){
-    const key=JSON.stringify([W,H,K,cfg.key,Math.round(cfg.p*400),cfg.surprise&&!cfg.done?-1:cfg.kind,Math.round(cfg.sun*20),Math.round(cfg.life*20),cfg.camps,cfg.done,cfg.glow]);
+    const key=JSON.stringify([W,H,K,cfg.key,Math.round(cfg.p*400),cfg.surprise&&!cfg.done?-1:cfg.kind,Math.round(cfg.sun*20),Math.round(cfg.life*20),cfg.camps,cfg.done,cfg.glow,cfg.world]);
     if(key===baked) return; baked=key; job=null; const P=plan();
     if(!setup()){ flat(P); return; }
     glc.width=Math.round(W*K); glc.height=Math.round(H*K); job={ P, row:0 };
     gl.useProgram(prog); gl.uniform1i(u('uN'),0); gl.uniform1i(u('uV'),1); gl.uniform2f(u('uS'),W,H); gl.uniform1f(u('uK'),K); gl.uniform1f(u('uHz'),HZ);
     gl.uniform1f(u('uD'),P.D); gl.uniform1f(u('uKind'),cfg.surprise&&!cfg.done?-1:cfg.kind); gl.uniform1f(u('uSize'),P.size); gl.uniform1f(u('uOff'),LEN*cfg.p); gl.uniform1f(u('uSeed'),cfg.seed); gl.uniform1f(u('uLife'),cfg.life); gl.uniform1f(u('uDay'),cfg.sun); gl.uniform1f(u('uDone'),cfg.done?1:0);
-    gl.uniform3fv(u('uSun'),P.sun); gl.uniform3fv(u('uGlow'),cfg.glow); const a=[]; for(let i=0;i<6;i++){ const m=P.camps[i]; a.push(m?m.z:0,m&&m.lit?1:0,0,0); } gl.uniform4fv(u('uCamp[0]'),a);
+    gl.uniform3fv(u('uSun'),P.sun); gl.uniform3fv(u('uGlow'),cfg.glow); gl.uniform3fv(u('uSand'),SANDS[(cfg.world||0)%SANDS.length]); const a=[]; for(let i=0;i<6;i++){ const m=P.camps[i]; a.push(m?m.z:0,m&&m.lit?1:0,0,0); } gl.uniform4fv(u('uCamp[0]'),a);
     gl.viewport(0,0,glc.width,glc.height);
   }
   const ROWS=24;

@@ -1,7 +1,7 @@
 {
-  "name": "Organization motivation tool",
-  "short_name": "Motivation",
-  "description": "Tasks, XP and streaks.",
+  "name": "Viator",
+  "short_name": "Viator",
+  "description": "Habits, goals and the long walk.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
