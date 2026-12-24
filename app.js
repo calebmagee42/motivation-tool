@@ -43,6 +43,11 @@ const DEFAULT_CATS = [
 ];
 // buildings a subcategory can have; the order matches world.js
 const KINDS = [['observatory', 'Observatory'], ['ziggurat', 'Ziggurat'], ['circle', 'Stone circle'], ['library', 'Library'], ['gate', 'Gate'], ['shrine', 'Tiered shrine'], ['armillary', 'Armillary'], ['aqueduct', 'Aqueduct'], ['lantern', 'Lantern shrine']];
+// how a building can look; the order matches world.js. The first stone and light are the ones it starts with.
+const STONES = [['sand', 'Sandstone', '#B98663'], ['lime', 'Limestone', '#E2CDB0'], ['basalt', 'Basalt', '#5B5358'], ['terra', 'Terracotta', '#BC5736'], ['jade', 'Jade', '#5F9B7E']];
+const LAMPS = [['own', 'Its Own', ''], ['ember', 'Ember', '#FF9A4A'], ['gold', 'Gold', '#FFE7B0'], ['ice', 'Ice', '#9FE3EE'], ['rose', 'Rose', '#FF7F9E'], ['violet', 'Violet', '#B08CFF'], ['emerald', 'Emerald', '#66E39A'], ['moon', 'Moonlight', '#E6ECFF']];
+const pick = (list, k) => Math.max(0, list.findIndex(x => x[0] === k));
+const stoneOf = c => pick(STONES, c.stone), lampOf = c => pick(LAMPS, c.light);
 const OLD_SHAPES = { ring: 'armillary', pillar: 'gate', spire: 'shrine', block: 'ziggurat', arch: 'aqueduct', obelisk: 'lantern' };
 const kindOf = c => { const k = OLD_SHAPES[c.shape] || c.shape, i = KINDS.findIndex(x => x[0] === k); return i < 0 ? 1 : i; };
 
@@ -465,9 +470,9 @@ const TITLES = {
   en: { menu: ['SEIZE', 'PLAN', 'PROGRESS'], sun: { day: 'SEIZE THE DAY', week: 'SEIZE THE WEEK', month: 'SEIZE THE MONTH' }, done: 'DAY SEIZED' },
 };
 const words = () => ui.latin ? TITLES.la : TITLES.en;
-function todayTally() {
-  const items = [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, now()));
-  return { n: items.length, done: items.filter(h => doneFor(h, now())).length };
+function todayTally(d = now()) {
+  const items = [...liveHabits(), ...liveTasks()].filter(h => dueOn(h, d));
+  return { n: items.length, done: items.filter(h => doneFor(h, d)).length };
 }
 function worldState(t) {
   const v = t.roots.map(r => r.xp / PER_LEVEL), part = v.map(x => Math.min(1, x / FULL)), x = (part[0] + part[1] + part[2]) / 3;
@@ -477,9 +482,9 @@ function worldState(t) {
   const subs = t.cats.filter(c => !isRoot(c) && rootsOf(c.id).length).map(c => {
     const rs = rootsOf(c.id);
     // it rises with its parent, but can also rise by itself
-    return { type: kindOf(c), ra: rs[0], rb: rs[rs.length - 1], rise: Math.max(...rs.map(i => rise[i]), Math.pow(Math.min(1, c.xp / PER_LEVEL / SUB_FULL), 0.8)) };
+    return { type: kindOf(c), ra: rs[0], rb: rs[rs.length - 1], stone: stoneOf(c), light: lampOf(c), rise: Math.max(...rs.map(i => rise[i]), Math.pow(Math.min(1, c.xp / PER_LEVEL / SUB_FULL), 0.8)) };
   });
-  return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, goals: got, haze: hz.amount,
+  return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, mons: { s: t.roots.map(stoneOf), l: t.roots.map(lampOf) }, goals: got, haze: hz.amount,
     values: [tl.n ? tl.done / tl.n : 0, Math.min(0.97, Math.max(0.08, moon)), (0.55 + 0.4 * (cl === null ? 0.4 : cl / 100)) * (1 - 0.6 * hz.amount)] };
 }
 function starList() {
@@ -634,11 +639,33 @@ const ICON = {
   aqueduct: '<path d="M3 34V12h42v22h-6v-8a4.5 4.5 0 0 0-9 0v8h-2v-8a4.5 4.5 0 0 0-9 0v8h-2v-8a4.5 4.5 0 0 0-9 0v8z"/><path class="lt" d="M3 9h42v2H3z"/>',
   lantern: '<path d="M8 34h32v-3H8zM11 31h3V17h-3zM34 31h3V17h-3zM24 7L7 17h34z"/><circle class="lt" cx="24" cy="25" r="4"/>',
 };
+const ROOT_ICON = [
+  '<path d="M4 34V21a20 17 0 0 1 40 0v13h-9V22a11 10 0 0 0-22 0v12z"/><path d="M13 34V22a11 10 0 0 1 22 0v12" fill="none" stroke="var(--c)" stroke-width="1.6"/>',
+  '<path d="M12 34h24v-3H12zM14 31h20V14H14zM16 13h16V3h-5v3h-3V3h-8z"/><path class="lt" d="M16 10h16v1.8H16z"/>',
+  '<path d="M14 34h20v-3H14zM17 31h14L25.4 5h-2.8z"/><path class="lt" d="M23.4 9h1.2l.7 17h-2.6z"/><circle class="lt" cx="24" cy="2.4" r="1.8"/>'];
 const icon = (i, col) => `<svg class="bicon" viewBox="0 0 48 38" style="--c:${col}" aria-hidden="true">${ICON[KINDS[i][0]]}</svg>`;
+const lampHex = c => LAMPS[lampOf(c)][2] || c.color;
+const building = c => `<svg class="bicon" viewBox="0 0 48 38" style="--c:${lampHex(c)};color:${STONES[stoneOf(c)][2]}" aria-hidden="true">${isRoot(c) ? ROOT_ICON[ROOTS.indexOf(c.id)] : ICON[KINDS[kindOf(c)][0]]}</svg>`;
+const ROOT_KIND = ['The Arch', 'The Tower', 'The Spire'];
+function lookSheet(s) {
+  const raw = db.cats.find(x => x.id === s.id && !x.del); if (!raw) { closeSheet(); return; }
+  const c = cat(s.id), sw = (f, list, on, cls) => `<div class="swatches">${list.map(([k, l, hex], i) => `<button type="button" class="lookopt ${cls}" data-look="${f}" data-v="${k}" aria-pressed="${i === on}" style="--s:${hex || c.color}"><i></i>${l}</button>`).join('')}</div>`;
+  $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab" style="color:${c.color}">${esc((isRoot(c) ? ROOT_KIND[ROOTS.indexOf(c.id)] : KINDS[kindOf(c)][1]).toUpperCase())}</div><h2 id="sheetTitle">${esc(c.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <div class="bshow">${building(c)}</div>
+    <p class="lab">STONE</p>${sw('stone', STONES, stoneOf(c), '')}
+    <p class="lab">LIGHT</p>${sw('light', LAMPS, lampOf(c), 'lamp')}
+    ${isRoot(c) ? '' : `<p class="lab">BUILDING</p><div class="kinds">${KINDS.map(([k, l], i) => `<button type="button" class="kind${kindOf(c) === i ? ' on' : ''}" data-look="shape" data-v="${k}" aria-pressed="${kindOf(c) === i}">${icon(i, lampHex(c))}<span>${tc(l)}</span></button>`).join('')}</div>`}
+    <div class="btns end"><button type="button" class="btn" data-a="seeland">See It on the Land</button><button type="button" class="btn solid" data-a="close">Done</button></div>`;
+}
+function setLook(f, v) {
+  const c = sheetState && db.cats.find(x => x.id === sheetState.id); if (!c) return;
+  c[f] = v; c.at = nowIso(); save(); render(); renderSheet();
+  const b = $('sheetInner').querySelector(`[data-look="${f}"][data-v="${v}"]`); if (b) b.focus({ preventScroll: true });
+}
 function viewCats(t) {
   const subs = t.cats.filter(c => !isRoot(c)), lost = subs.filter(c => !rootsOf(c.id).length);
   const row = c => { const n = db.habits.filter(h => !h.del && h.cat === c.id).length, rs = rootsOf(c.id);
-    return `<button class="subrow" data-a="editcat" data-id="${esc(c.id)}">${icon(kindOf(c), c.color)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${tc(plural(n, 'habit'))}${rs.length > 1 ? ` · Shared with ${esc(rootCats()[rs[1]].name)}` : ''}</small></span><span class="tag">Edit</span></button>`; };
+    return `<button class="subrow" data-a="editcat" data-id="${esc(c.id)}">${building(c)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${tc(plural(n, 'habit'))}${rs.length > 1 ? ` · Shared with ${esc(rootCats()[rs[1]].name)}` : ''}</small></span><span class="tag">Edit</span></button>`; };
   return `${lost.length ? `<div class="rootcard need"><p>${lost.length === 1 ? 'This category needs' : 'These categories need'} a home. Open ${lost.length === 1 ? 'it' : 'each one'} and choose which of the three it belongs to.</p>${lost.map(row).join('')}</div>` : ''}
     ${t.roots.map((c, i) => { const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
       return `<div class="rootcard" style="--c:${c.color}"><div class="roothead"><h3>${esc(c.name.toUpperCase())}</h3><span>Level ${c.lvl}</span></div>
@@ -654,7 +681,7 @@ function catSheet(s) {
   const c = s.id ? db.cats.find(x => x.id === s.id) : null, f = s.f, col = LIGHT[ROOTS.indexOf(f.parents[0])] || '#FFB45E';
   const used = c ? db.habits.filter(h => !h.del && h.cat === c.id).length + liveGoals().filter(g => g.cat === c.id).length : 0;
   $('sheetInner').innerHTML = `<form id="catForm" novalidate>
-    <div class="sheethead"><h2 id="sheetTitle">${c ? 'Edit subcategory' : 'New subcategory'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <div class="sheethead"><h2 id="sheetTitle">${c ? 'Edit Subcategory' : 'New Subcategory'}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <label class="field"><span class="lab">NAME</span><input id="cName" value="${esc(f.name)}" maxlength="20" placeholder="e.g. Reading, Running, Family" autofocus autocomplete="off"></label>
     <p class="lab">BELONGS TO</p>${parentPick(f.parents, 'cpar')}
     <p class="empty-line">${f.parents.length > 1 ? 'Its XP is split evenly between the two.' : 'Pick one, or two to split its XP between them.'}</p>
@@ -728,18 +755,16 @@ function lifePanel(t) {
 function viewProgress(t) {
   if (ui.prog === 'journey') return viewJourney(t);
   const xp = t.pts % PER_LEVEL;
-  const cats = t.roots.map(c => {
-    const free = Math.min(100, Math.round(c.xp / PER_LEVEL / FULL * 100));
-    return `<div class="catcard" style="border-color:${esc(c.color)}66"><div class="lab" style="color:${esc(c.color)}">${esc(c.name.toUpperCase())} · LEVEL ${c.lvl}</div>
-    <div class="bar"><i style="width:${free}%;background:${esc(c.color)}"></i></div><small>${tc(free >= 100 ? 'Standing free' : `${free}% out of the sand`)} · ${c.xp} XP</small></div>`;
-  }).join('');
+  const st = worldState(t), subs = t.cats.filter(c => !isRoot(c) && rootsOf(c.id).length);
+  const row = (c, up) => { const free = Math.round(Math.min(1, up) * 100); return `<button class="subrow" data-a="look" data-id="${esc(c.id)}">${building(c)}<span class="t"><span class="name">${esc(c.name)}</span><small>Level ${c.lvl} · ${tc(free >= 100 ? 'standing free' : `${free}% out of the sand`)}</small></span><span class="tag">Customize</span></button>`; };
+  const rows0 = t.roots.map((c, i) => row(c, c.xp / PER_LEVEL / FULL)).join('') + subs.map((c, i) => row(c, st.subs[i].rise)).join('');
   const top = liveHabits().map(h => ({ h, s: streak(h) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 5);
   const rows = [];
   for (let i = 6; i >= 0; i--) { const d = addDays(now(), -i); rows.push({ l: d.toLocaleDateString(undefined, { weekday: 'narrow' }), n: doneOn(dstr(d)), now: !i }); }
   const mx = Math.max(1, ...rows.map(r => r.n));
   return `<p class="count">Level ${t.lvl} · ${t.pts} XP</p>
     <div class="bar big"><i style="width:${xp}%"></i></div><p class="empty-line">${PER_LEVEL - xp} XP to level ${t.lvl + 1}. Each monument stands free at level ${FULL}, and brings back its third of the land on the way.</p>
-    <div class="catcards">${cats}</div>
+    <p class="lab">YOUR BUILDINGS</p><div class="rows">${rows0}</div>
     <div class="cards">
       <section class="card"><h3>LAST 7 DAYS</h3><div class="week">${rows.map(r => `<div class="b${r.now ? ' now' : ''}" title="${r.n} done"><div class="track"><div class="bar" style="height:${r.n / mx * 100}%"></div></div>${esc(r.l)}</div>`).join('')}</div></section>
       <section class="card"><h3>LONGEST STREAKS RIGHT NOW</h3>${top.length ? `<ul class="list slim">${top.map(({ h, s }) => `<li><i class="sw" style="background:${esc(cat(h.cat).color)}"></i><span class="t"><span class="name">${esc(h.name)}</span></span><span class="tag">${tc(plural(s, unitWord(h)))}</span></li>`).join('')}</ul>` : '<p class="empty-line">Check off a habit to start one.</p>'}</section>
@@ -753,17 +778,16 @@ const SECTIONS = {
   progress: { subs: [['skyline', 'Skyline'], ['journey', 'Journeys']], key: 'prog' },
 };
 function sectionHead() {
-  const sec = SECTIONS[ui.view], cur = ui[sec.key], i = VIEWS.indexOf(ui.view), w = words(), hz = haze(), tl = todayTally();
+  const sec = SECTIONS[ui.view], cur = ui[sec.key], i = VIEWS.indexOf(ui.view), w = words(), hz = haze(), isDay = ui.view === 'today' && ui.scale === 'day', back = isDay && dayOff, tl = todayTally(back ? listDay() : now());
   let title = w.menu[i], line = '';
   if (ui.view === 'today') {
     const all = tl.n && tl.done === tl.n && ui.scale === 'day' && !dayOff;
     title = all ? w.done : w.sun[ui.scale];
-    line = hz.left ? `${plural(hz.left, 'check-in')} to clear the haze${hz.bank ? ` · ${hz.bank} XP saved` : ''}` : all ? 'Everything is done. The day is yours.' : tl.n ? `${tl.done} of ${tl.n} done today` : '';
+    line = back ? (tl.n ? `${tl.done} of ${tl.n} done yesterday` : '') : hz.left ? `${plural(hz.left, 'check-in')} to clear the haze${hz.bank && !isDay ? ` · ${hz.bank} XP saved` : ''}` : all ? 'Everything is done. The day is yours.' : tl.n ? `${tl.done} of ${tl.n} done today` : '';
   } else if (ui.view === 'plan') line = `${plural(liveHabits().length, 'habit')} · ${plural(liveGoals().filter(g => !reached(g)).length, 'goal')} in progress`;
   else { const c = clarity().pct; line = `Level ${totals().lvl}${c === null ? '' : ` · clarity ${c}%`}`; }
-  const add = ui.view !== 'plan' ? '' : ui.plan === 'goals' ? '<button class="btn solid newbtn" data-a="newgoal">New Goal</button>' : ui.plan === 'cats' ? '<button class="btn solid newbtn" data-a="newcat">New Subcategory</button>' : '<button class="btn solid newbtn" data-a="new">New Habit</button>';
-  return `<h1>${title}</h1><p class="sline">${esc(tc(line))}</p>
-    <div class="tabrow"><div class="stabs" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>${ui.view === 'today' && ui.scale === 'day' ? `<div class="daynav"><button data-a="dayoff" data-s="-1" aria-pressed="${dayOff === -1}">Yesterday</button><button data-a="dayoff" data-s="0" aria-pressed="${dayOff === 0}">Today</button></div>` : ''}</div>${add}`;
+  return `<h1>${title}</h1><p class="sline">${esc(tc(line))}${isDay ? `<button class="daylink" data-a="dayoff" data-s="${back ? 0 : -1}">${back ? 'Back to Today' : 'See Yesterday'}</button>` : ''}</p>
+    <div class="stabs${sec.subs.length === 2 ? ' two' : ''}" role="tablist">${sec.subs.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-a="sub" data-k="${sec.key}" data-s="${v}">${l}</button>`).join('')}</div>`;
 }
 let homeHtml = '';
 function renderHome(t) {
@@ -773,7 +797,7 @@ function renderHome(t) {
   const html = `<div class="lvl"><span>LEVEL</span><b id="lvl">${t.lvl}</b><small>${t.pts % PER_LEVEL} of ${PER_LEVEL} XP · Day ${walkDay()}</small>${hz.left ? `<small class="hz">${tc(`Haze has rolled in. ${plural(hz.left, 'check-in')} to clear it${hz.bank ? `, ${hz.bank} XP saved` : ''}`)}</small>` : ''}</div>`
     + VIEWS.map((v, i) => { const sec = SECTIONS[v], b = at[i], pos = L.wide ? `left:${b[0] - 150}px;top:${b[1] - b[2] * 1.45}px;width:300px;--drop:${L.doorY - b[1] + b[2] * 1.45}px` : `left:${b[0] - 56 * L.s}px;right:10px;top:${b[1] - 50 * L.s}px;--in:${112 * L.s}px`;
       return `<div class="door" data-i="${i}" style="${pos}"><button class="dmain" data-a="go" data-v="${v}"><b>${w.menu[i]}</b><small>${esc(tc(lines[i]))}</small></button>
-        <div class="dsub">${sec.subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${sec.key}" data-s="${s}">${l}</button>`).join('')}</div></div>`; }).join('');
+        <div class="dsub${sec.subs.length === 2 ? ' two' : ''}">${sec.subs.map(([s, l]) => `<button data-a="go" data-v="${v}" data-k="${sec.key}" data-s="${s}">${l}</button>`).join('')}</div></div>`; }).join('');
   if (html !== homeHtml) { homeHtml = html; $('home').innerHTML = html; }   // leave it alone when nothing changed
 }
 
@@ -802,6 +826,7 @@ function render() {
   document.documentElement.style.setProperty('--head', Math.round(L.head[1] + L.head[2] * 1.36 + 12 * L.s) + 'px');
   $('dateLine').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString(undefined, { month: 'short' })}`.toUpperCase();
   renderHome(t);
+  { const l = ui.view === 'plan' && ui.plan === 'goals' ? 'New goal' : ui.view === 'plan' && ui.plan === 'cats' ? 'New subcategory' : 'New habit, task or goal'; $('addBtn').setAttribute('aria-label', l); $('addBtn').title = tc(l); }
   $('home').inert = i >= 0; $('section').inert = i < 0;
   if (i >= 0) {
     $('head').innerHTML = sectionHead();
@@ -936,7 +961,7 @@ function blankForm(kind) {
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'settings') settingsSheet(); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'look') lookSheet(s); else if (s.type === 'settings') settingsSheet(); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -944,7 +969,7 @@ function seg(name, opts, val) {
 function renderForm(s) {
   const f = s.f, edit = !!s.id;
   const catChips = liveCats().map(c => `<button type="button" class="chip${f.cat === c.id && !f.newCat ? ' on' : ''}" data-f="cat" data-v="${esc(c.id)}" style="--c:${esc(c.color)}"><i></i>${esc(c.name)}</button>`).join('')
-    + `<button type="button" class="chip dashed${f.newCat ? ' on' : ''}" data-f="newCat" data-v="1">+ New subcategory</button>`;
+    + `<button type="button" class="chip dashed${f.newCat ? ' on' : ''}" data-f="newCat" data-v="1">+ New Subcategory</button>`;
   const newCat = f.newCat ? `<div class="newcat"><input id="fCatName" placeholder="Name, e.g. Reading" maxlength="20" value="${esc(f.catName)}" aria-label="New subcategory name">
       <p class="lab">BELONGS TO (ONE OR TWO)</p>${parentPick(f.catPar, 'catPar')}</div>` : '';
   let how = '';
@@ -987,7 +1012,7 @@ function renderForm(s) {
     ? `+${XP_CHECK} XP each time${f.period !== 'day' && f.mode !== 'once' ? `, plus a +${XP_BONUS} bonus for every full ${f.period}` : ''}.`
     : `+${XP_CHECK} XP when it's done.`;
   $('sheetInner').innerHTML = `<form id="habitForm" novalidate>
-    <div class="sheethead"><h2 id="sheetTitle">${edit ? 'Edit' : 'New'} ${f.kind === 'task' ? 'task' : f.kind}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <div class="sheethead"><h2 id="sheetTitle">${edit ? 'Edit' : 'New'} ${tc(f.kind)}</h2><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     ${edit ? '' : seg('kind', [['habit', 'HABIT'], ['task', 'TASK'], ['goal', 'GOAL']], f.kind)}
     <label class="field"><span class="lab">NAME</span><input id="fName" value="${esc(f.name)}" maxlength="80" placeholder="${f.kind === 'task' ? 'e.g. Email advisor' : f.kind === 'goal' ? 'e.g. Strong by summer' : 'e.g. Read 20 pages'}" autofocus autocomplete="off"></label>
     <p class="lab">CATEGORY</p><div class="chips">${catChips}</div>${newCat}
@@ -1151,8 +1176,9 @@ document.addEventListener('click', e => {
   if (e.target.id === 'signOut') { Sync.signOut(); return; }
   if (e.target.closest('#acctLink')) { openSheet({ type: 'settings' }); return; }
   if (e.target.closest('#back')) { goHome(); return; }
-  const b = e.target.closest('[data-a],[data-f]');
+  const b = e.target.closest('[data-a],[data-f],[data-look]');
   if (!b) return;
+  if (b.dataset.look) { setLook(b.dataset.look, b.dataset.v); return; }
   if (b.dataset.f && sheetState && sheetState.type === 'form') { e.preventDefault(); formClick(b); return; }
   if (b.dataset.f && sheetState && sheetState.type === 'cat') {
     e.preventDefault(); sheetState.f.name = $('cName').value;
@@ -1176,6 +1202,11 @@ document.addEventListener('click', e => {
   else if (a === 'open') { const h = db.habits.find(x => x.id === id); if (h && h.kind === 'habit') openSheet({ type: 'detail', id }); }
   else if (a === 'journey') { ui.journey = id; saveUi(); render(); toTop(); }
   else if (a === 'gjourney') { ui.journey = id; closeSheet(); go('progress', 'prog', 'journey'); }
+  // the one + button makes whatever the open page holds
+  else if (b.id === 'addBtn' && ui.view === 'plan' && ui.plan === 'goals') openSheet({ type: 'form', f: blankForm('goal') });
+  else if (b.id === 'addBtn' && ui.view === 'plan' && ui.plan === 'cats') openSheet({ type: 'cat', f: { name: '', shape: KINDS[subCats().length % KINDS.length][0], parents: [] } });
+  else if (a === 'look') openSheet({ type: 'look', id });
+  else if (a === 'seeland') { closeSheet(); goHome(); }
   else if (a === 'new') openSheet({ type: 'form', f: blankForm() });
   else if (a === 'close') closeSheet();
   else if (a === 'edit') {

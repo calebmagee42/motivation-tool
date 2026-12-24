@@ -15,7 +15,7 @@ float gMan=0.;
 #ifndef NSUB
 #define NSUB 9
 #endif
-uniform vec4 uSub[NSUB]; uniform vec2 uSubR[NSUB]; uniform vec3 uThird; float gSub[NSUB];
+uniform vec4 uSub[NSUB]; uniform vec4 uSubR[NSUB]; uniform vec3 uMonS, uMonL; uniform vec3 uThird; float gSub[NSUB];
 /* each category owns a third of the view: its own growth decides how green that third is */
 float localLife(vec2 p){ float a=p.x/max(p.y,20.)*1.15*uS.y/uS.x+(ns(p*.05+17.)-.5)*.16+(ns(p*.016+4.)-.5)*.12; vec3 d=(vec3(a)-vec3(-.333,0.,.333))/.20; vec3 w=exp(-d*d)+.01; w/=w.x+w.y+w.z; return mix(uLife,dot(w,uThird),.62); }
 #define WL mix(-6.,.45,smoothstep(.12,.42,uLife))
@@ -118,7 +118,8 @@ vec2 objs(vec3 p){
     } }
   if(p.y<30.) for(int i=0;i<NSUB;i++){ vec4 b=uSub[i]; float h=abs(b.z); if(h<.2) continue; vec3 q=p-vec3(b.x,gSub[i]-.3,b.y); float bd=length(q-vec3(0.,h*.5,0.))-h*.82; if(bd>1.5){ r=mn(r,vec2(bd,1.)); continue; }
     float up=fract(b.w), k=floor(b.w); q.y+=h*.62*(1.-up); q.xy=rot(.12*(1.-up)*(b.x>0.?1.:-1.))*q.xy; q.xz=rot(k<.5?.12:.5+b.x)*q.xz;
-    vec2 m=minor(q/h,k,up>.42); if(m.y>13.5) m.y=14.+(q.x<0.?uSubR[i].x:uSubR[i].y); r=mn(r,vec2(m.x*h*.9,m.y)); }
+    vec2 m=minor(q/h,k,up>.42); m.y=m.y>13.5?5000.+2.*float(i)+(q.x<0.?0.:1.):1000.+float(i);   /* which building this is, so it can have its own stone and light */
+    r=mn(r,vec2(m.x*h*.9,m.y)); }
   { float gy=gMan; vec3 q=p-vec3(uMan.x,gy,uMan.y-1.);
     float bd=length(q-vec3(0.,1.,0.))-1.6;
     if(bd>1.) r=mn(r,vec2(bd,7.)); else {
@@ -156,8 +157,14 @@ float shadow(vec3 o, vec3 d){
 float trace(vec3 ro, vec3 rd, float t, float tm, out float id){
   id=0.; for(int i=0;i<320;i++){ vec3 q=ro+rd*t; vec2 h=map(q); if(h.x<.00035*t+.002){ id=h.y; break; } t+=h.x; if(t>tm||(q.y>140.&&rd.y>0.)){ id=-1.; break; } }
   return t; }
+/* the lights and stones a building can be given; 0 is the one it starts with */
+vec3 lamp(float k){ return k<1.5?vec3(2.6,1.15,.42):k<2.5?vec3(2.6,2.,1.15):k<3.5?vec3(.62,1.7,1.95):k<4.5?vec3(2.5,.62,.95):k<5.5?vec3(1.35,.75,2.6):k<6.5?vec3(.5,2.1,1.):vec3(2.1,2.15,2.3); }
+vec3 own(float r){ return r<.5?vec3(.62,1.7,1.95):r<1.5?vec3(2.6,1.15,.42):vec3(2.6,2.,1.15); }
+vec3 stone(float k, float l){ return k<.5?mix(vec3(.50,.27,.165),vec3(.86,.70,.54),l):k<1.5?mix(vec3(.72,.58,.44),vec3(1.02,.95,.84),l):k<2.5?mix(vec3(.13,.10,.10),vec3(.22,.22,.25),l):k<3.5?mix(vec3(.56,.17,.08),vec3(.82,.36,.22),l):mix(vec3(.15,.27,.20),vec3(.32,.56,.44),l); }
 vec3 lit(vec3 q, vec3 rd, float id, float t){
-  if(id>13.5) return id<14.5?vec3(.62,1.7,1.95):id<15.5?vec3(2.6,1.15,.42):vec3(2.6,2.,1.15);
+  float sk=id<1.5?uMonS.x:id<2.5?uMonS.y:uMonS.z;
+  if(id>4999.){ float n=floor((id-5000.)*.5+.01), sd=id-5000.-2.*n; vec4 b=vec4(0.); for(int i=0;i<NSUB;i++) if(abs(float(i)-n)<.5) b=uSubR[i]; return b.w>.5?lamp(b.w):own(sd<.5?b.x:b.y); }
+  if(id>999.){ for(int i=0;i<NSUB;i++) if(abs(float(i)-id+1000.)<.5) sk=uSubR[i].z; id=1.; }
   float e=max(.02,.0011*t); vec3 n; float veg=0.;
   if(id<.5){ float h0=land(q.xz); n=normalize(vec3(h0-land(q.xz+vec2(e*2.,0.)),e*2.,h0-land(q.xz+vec2(0.,e*2.))));
     float ld=length((q.xz-uLake.xy)/uLake.zw); float nv=ns(q.xz*.045+70.)*.6+ns(q.xz*.16+8.)*.4;
@@ -175,7 +182,7 @@ vec3 lit(vec3 q, vec3 rd, float id, float t){
     float pt=ns(q.xz*.09+33.); vec3 gr=mix(vec3(.22,.46,.09),vec3(.60,.62,.14),pt)*(.72+.6*ns(q.xz*2.3)); float fl=step(.80,ns(q.xz*4.6+50.))*(1.-smoothstep(60.,170.,t))*smoothstep(.36,.62,ns(q.xz*.13+91.))*smoothstep(.6,.9,uLife); gr=mix(gr,ns(q.xz*.31+7.)>.5?vec3(1.3,.50,.52):vec3(1.35,1.05,.55),fl*.85); alb=mix(alb,gr,veg); }
   else if(id<3.5){
     float st=ns(vec2(dot(q.xz,vec2(.7,.7))*.9,q.y*.13)), gr=fbm(q.xy*.5+q.z*.3);
-    alb=mix(vec3(.50,.27,.165),vec3(.86,.70,.54),uLife*.9)*(.62+.5*st+.45*(gr-.4));
+    alb=stone(sk,uLife*.9)*(.62+.5*st+.45*(gr-.4));
     float seam=smoothstep(.46,.5,abs(fract(q.y*.17)-.5)); alb*=1.-mix(.16,.35,uLife)*seam; alb*=mix(.74,1.,smoothstep(0.,.3,uLife));
     alb=mix(alb,vec3(.74,.38,.19),smoothstep(7.,0.,q.y)*.6*(1.-uLife));
     float iv=smoothstep(.0,.16,uLife*1.05-.46-.95*fbm(q.xy*.13+q.z*.12)-.0045*q.y+.12*n.y); alb=mix(alb,vec3(.20,.34,.08)*(.6+.9*ns(q.xy*1.1+q.z)),iv*.92);
@@ -188,9 +195,9 @@ vec3 lit(vec3 q, vec3 rd, float id, float t){
   col+=vec3(1.,.55,.25)*fr*(.10+.65*sh)*ao*(id<.5?.55*(1.-veg*.6):id>7.5?.25:.5);
   if(id<.5){ vec3 hv=normalize(uL-rd); col+=vec3(1.,.75,.45)*pow(max(dot(n,hv),0.),26.)*sh*.35*(1.-veg*.7); }
   vec3 off=vec3(.13,.075,.05);
-  if(id>3.5&&id<4.5) col=mix(off,vec3(.62,1.7,1.95),uLit.x);
-  if(id>4.5&&id<5.5) col=mix(off,vec3(2.6,1.15,.42),uLit.y);
-  if(id>5.5&&id<6.5) col=mix(off,vec3(2.6,2.0,1.15),uLit.z);
+  if(id>3.5&&id<4.5) col=mix(off,uMonL.x>.5?lamp(uMonL.x):own(0.),uLit.x);
+  if(id>4.5&&id<5.5) col=mix(off,uMonL.y>.5?lamp(uMonL.y):own(1.),uLit.y);
+  if(id>5.5&&id<6.5) col=mix(off,uMonL.z>.5?lamp(uMonL.z):own(2.),uLit.z);
   return clamp(col,0.,3.);
 }
 vec3 ray(vec2 p){ return normalize(vec3((p.x-uS.x*.5)/uS.y,(uHz*uS.y-p.y)/uS.y,F)); }
@@ -219,7 +226,7 @@ void main(){
 #endif
 `;
 const HUB_AIR = HUB_COMMON + `
-uniform sampler2D uG, uD, uM, uF, uB, uW, uX, uY; uniform float uLife, uTilt, uCalm; uniform sampler2D uC; uniform float uHaze; uniform vec3 uNew; uniform float uT; uniform vec2 uP; uniform vec4 uSun, uMoon, uStar; uniform vec3 uHov, uVal; uniform vec4 uGl[3];
+uniform sampler2D uG, uD, uM, uF, uB, uW, uX, uY; uniform float uLife, uTilt, uCalm; uniform sampler2D uC; uniform float uHaze; uniform vec3 uNew; uniform float uT; uniform vec2 uP; uniform vec4 uSun, uMoon, uStar; uniform vec3 uHov, uVal; uniform vec4 uGl[3]; uniform vec3 uGc[3];
 const float TAU=6.28318;
 float hash(vec2 p){ return texture2D(uN,(floor(p)+.5)/256.).g; }
 /* baked cloud noise: one lookup instead of sixteen, stored in two bytes so it stays smooth */
@@ -344,7 +351,7 @@ void main(){
     col*=mix(1.,.72+.28*o,isl*.8); }
   /* ground mist in front of the monuments */
   if(abs(p.y-hy-H*.022)<H*.11){ float mist=smoothstep(.42,.82,n2)*exp(-pow((p.y-hy-H*.022)/(H*.042),2.)); col=mix(col,haze*1.02,mist*mix(.42,.20,uLife)*mix(1.,smoothstep(40.,190.,t),isl)); }
-  for(int i=0;i<3;i++){ vec4 q=uGl[i]; vec2 d=p-q.xy; float r=length(d); if(q.w<.004||r>q.z*7.) continue; vec3 c=i==0?vec3(.30,.78,.90):i==1?vec3(1.,.50,.18):vec3(1.,.82,.50); float pu=.85+.15*sin(uT*(.7+.2*float(i))+float(i)*2.);
+  for(int i=0;i<3;i++){ vec4 q=uGl[i]; vec2 d=p-q.xy; float r=length(d); if(q.w<.004||r>q.z*7.) continue; vec3 c=uGc[i]; float pu=.85+.15*sin(uT*(.7+.2*float(i))+float(i)*2.);
     col+=c*exp(-r/q.z)*q.w*pu; if(i==2) col+=c*pu*(exp(-abs(d.y)/1.6)*exp(-abs(d.x)/(q.z*2.2)))*.5*min(1.,q.w*1.4); }
   /* storm haze: thick, rolling, depth aware */
   if(uHaze>.004){ float q1=sy.b, q2=sy.a; float dn=.62+.62*q1+.34*(q2-.5);
@@ -443,15 +450,16 @@ function startHub(canvas, cfg){
   const lake=[wx(cfg.lake.x,cfg.lake.z),cfg.lake.z,cfg.lake.rx,cfg.lake.rz];
   const common=(o,k)=>{ gl.useProgram(o.p); gl.uniform1i(o.u('uN'),0); gl.uniform1i(o.u('uV'),7); gl.uniform2f(o.u('uS'),W,H); gl.uniform1f(o.u('uK'),k); gl.uniform1f(o.u('uHz'),cfg.hz); };
   /* everything the scene shows comes from this state */
-  let want=null, job=null, now0=null, strip=0, hold=0, act=0;
+  let hovAt=0, want=null, job=null, now0=null, strip=0, hold=0, act=0;
   /* the land is drawn in small tiles so no single frame gets a big job; the top is empty sky, done in one go */
   const tiles=[[0,.62,1,.38]]; for(let y=0;y<62;y++) for(let x=0;x<4;x++) tiles.push([x/4,y/100,.25,.01]);
   const clamp01=(v)=>Math.max(0,Math.min(1,v)), ss=(a,b,v)=>{ v=clamp01((v-a)/(b-a)); return v*v*(3-2*v); };
-  const derive=(s)=>({ subs:s.subs||[], third:s.third, life:s.life, rise:s.rise.map(clamp01), lit:s.rise.map((v)=>ss(.18,.72,v)) });
-  const setLand=(o,k)=>{ common(o,k); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb); } else { a.push(0,300,0,0); b.push(0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform2fv(o.u('uSubR[0]'),b); } gl.uniform1f(o.u('uLife'),job.life); };
+  const derive=(s)=>({ mons:s.mons||{ s:[0,0,0], l:[0,0,0] }, subs:s.subs||[], third:s.third, life:s.life, rise:s.rise.map(clamp01), lit:s.rise.map((v)=>ss(.18,.72,v)) });
+  const setLand=(o,k)=>{ common(o,k); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb,m.stone||0,m.light||0); } else { a.push(0,300,0,0); b.push(0,0,0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform4fv(o.u('uSubR[0]'),b); gl.uniform3fv(o.u('uMonS'),job.mons.s); gl.uniform3fv(o.u('uMonL'),job.mons.l); } gl.uniform1f(o.u('uLife'),job.life); };
   const pass=(o,fb,w,h)=>{ setLand(o,w/W); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.viewport(0,0,w,h); const q=tiles[strip], x0=Math.floor(w*q[0]), x1=Math.ceil(w*(q[0]+q[2])), y0=Math.floor(h*q[1]), y1=Math.ceil(h*(q[1]+q[3])); gl.enable(gl.SCISSOR_TEST); gl.scissor(x0,y0,x1-x0,y1-y0); gl.drawArrays(gl.TRIANGLES,0,3); gl.disable(gl.SCISSOR_TEST); };
   const drawStrip=()=>{ pass(land,back.fg,canvas.width,canvas.height); pass(mir,back.fm,w2,h2); strip++; if(strip>=tiles.length){ const t=front; front=back; back=t; now0=job; job=null; glows(); gl.useProgram(depth.p); gl.uniform1i(depth.u('uG'),front.u); gl.uniform2f(depth.u('uR'),canvas.width,canvas.height); gl.bindFramebuffer(gl.FRAMEBUFFER,df); gl.viewport(0,0,canvas.width,canvas.height); gl.drawArrays(gl.TRIANGLES,0,3); } };
   const st={px:0,py:0,tx:0,ty:0,h:[0,0,0],th:[0,0,0],f:[0,1,2].map((i)=>i===cfg.focus?1:0),to:cfg.focus==null?-1:cfg.focus,v:cfg.focus>=0?1:0,ring:null,pulse:[0,0,0]};
+  const GLOW=[[1,.50,.18],[1,.82,.50],[.30,.78,.90],[1,.36,.52],[.62,.42,1],[.30,.95,.52],[.86,.90,1]], OWN=[2,0,1];
   let gls=[]; const at=(m,o,ang)=>{ const c=Math.cos(ang), n=Math.sin(ang); const x=c*o[0]+n*o[1], y=-n*o[0]+c*o[1]; return [W/2+(m[0]+x)/m[1]*F*H, sy(y,m[1])]; };
   const glows=()=>{ const [a,b,c]=now0.rise, l=now0.lit; const M=cfg.monuments;
     const p1=at(ring,[0,ring[2]*(.86-.66*(1-a))],.13*(1-a)), p2=at(pil,[0,pil[2]*(.845-.44*(1-b))],-.10*(1-b)), p3=at(spi,[0,spi[2]*(1-.46*(1-c))],.13*(1-c));
@@ -481,7 +489,7 @@ function startHub(canvas, cfg){
     [['uSun',cfg.sun],['uMoon',cfg.moon],['uStar',cfg.star]].forEach(([n,b],i)=>{ const a=ez(st.f[i]), o=Math.max(0,v-a), h=cfg.head, mx=(p,q)=>p+(q-p)*a; gl.uniform4f(air.u(n),mx(b[0],h[0]),mx(b[1],h[1])-tl-o*H*.75,mx(b[2],h[2]*[1,1.12,1.05][i]),i?0:mx(b[3],b[3]*(.60+.30*full+.75*Math.pow(full,6)))); });
     gl.uniform1i(air.u('uF'),8); gl.uniform1i(air.u('uW'),9); gl.uniform1i(air.u('uB'),10); gl.uniform1i(air.u('uX'),11); gl.uniform1i(air.u('uY'),12); city(); gl.uniform1i(air.u('uC'),5); haze+=(hazeTo-haze)*(still?1:.022); gl.uniform1f(air.u('uHaze'),haze);
     spark*=.992; if(goals>0){ const nb=plot(sparkAt), gg=grow.find((e)=>e.i===sparkAt); gl.uniform3f(air.u('uNew'),nb.x,cfg.hz*H+2-nb.h*(gg?Math.min(1,gg.g):1),spark); } else gl.uniform3f(air.u('uNew'),0,0,0);
-    gl.uniform3f(air.u('uHov'),st.h[0]*(1-v)+ez(st.f[0])*(full*.6+1.9*Math.pow(full,8)),st.h[1]*(1-v),st.h[2]*(1-v)); gl.uniform3f(air.u('uVal'),st.ring,cfg.values[1],cfg.values[2]); for(let i=0;i<3;i++) st.pulse[i]*=.965; gl.uniform4fv(air.u('uGl[0]'),gls.flatMap((q,i)=>[q[0]-st.px*2380/q[4],q[1]-st.py*952/q[4],q[2]*(1+st.pulse[i]*.8),q[3]+st.pulse[i]*(i===2?1.1:.62)])); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.uniform3f(air.u('uHov'),st.h[0]*(1-v)+ez(st.f[0])*(full*.6+1.9*Math.pow(full,8)),st.h[1]*(1-v),st.h[2]*(1-v)); gl.uniform3f(air.u('uVal'),st.ring,cfg.values[1],cfg.values[2]); for(let i=0;i<3;i++) st.pulse[i]*=.965; gl.uniform3fv(air.u('uGc[0]'),now0.mons.l.flatMap((k,i)=>GLOW[k>0?k-1:OWN[i]])); gl.uniform4fv(air.u('uGl[0]'),gls.flatMap((q,i)=>[q[0]-st.px*2380/q[4],q[1]-st.py*952/q[4],q[2]*(1+st.pulse[i]*.8),q[3]+st.pulse[i]*(i===2?1.1:.62)])); gl.drawArrays(gl.TRIANGLES,0,3);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height); gl.useProgram(copy.p); gl.uniform1i(copy.u('uA'),6); gl.uniform1i(copy.u('uN'),0); gl.uniform2f(copy.u('uR'),canvas.width,canvas.height); gl.uniform2f(copy.u('uQ'),aw/canvas.width,ah/canvas.height); gl.uniform1f(copy.u('uG'),still?0:Math.floor(t*14)%64); gl.drawArrays(gl.TRIANGLES,0,3); };
   const constellations=(now,fr)=>{ const al=Math.max(0,1-st.v*1.7)*Math.max(.12,1-1.1*haze); if(!cfg.sky||al<.004) return; let n=0;
     const put=(x,y,u,v,k,h,c,a)=>{ if(n+12>wv.length){ const b=new Float32Array(wv.length*2); b.set(wv); wv=b; } wv[n++]=x; wv[n++]=y; wv[n++]=0; wv[n++]=1; wv[n++]=u; wv[n++]=v; wv[n++]=k; wv[n++]=h; wv[n++]=c[0]; wv[n++]=c[1]; wv[n++]=c[2]; wv[n++]=a; };
@@ -497,8 +505,8 @@ function startHub(canvas, cfg){
   let was=false, gn=0, gs=0, gw=0; let raf=0,dead=false,seen=true,t0=null,shown=false,last=0;
   const io=window.IntersectionObserver?new IntersectionObserver(e=>{ seen=e[e.length-1].isIntersecting; }):null; if(io) io.observe(canvas);
   const tick=(now)=>{ if(dead) return; raf=requestAnimationFrame(tick);
-    const moving=[0,1,2].some((i)=>st.f[i]!==(st.to===i?1:0)), held=moving||now<hold||(now0&&st.th.some((v)=>v>0)), lively=held||now<act;
-    if(!held||!now0){ if(!job&&want){ job=want; want=null; strip=0; } if(job){ for(let i=0;i<(now0?1:12)&&job;i++) drawStrip(); } } if(!now0) return;
+    const moving=[0,1,2].some((i)=>st.f[i]!==(st.to===i?1:0)), hov=st.th.some((v)=>v>0), held=moving||now<hold||(now0&&hov&&now-hovAt<1500), lively=held||hov||now<act;
+    if(!held||!now0){ if(want){ job=want; want=null; strip=0; } if(job){ for(let i=0;i<(now0?1:12)&&job;i++) drawStrip(); } } if(!now0) return;
     if(t0===null) t0=now; if((!seen&&shown)||(!lively&&now-last<30)) return;   /* full speed whenever something moves, gentle otherwise */
     const raw=(now-last)/1000, dt=Math.min(was?.05:.017,raw), fr=Math.min(2.5,raw*30); last=now;
     if(moving){ if(!was){ gn=0; gs=0; gw=0; } else if(++gn>3){ gs+=raw; gw=Math.max(gw,raw); } }
@@ -507,14 +515,13 @@ function startHub(canvas, cfg){
     const e1=1-Math.pow(.90,fr), e2=1-Math.pow(.95,fr); for(let i=0;i<3;i++) st.h[i]+=(st.th[i]-st.h[i])*e1; st.px+=(st.tx-st.px)*e2; st.py+=(st.ty-st.py)*e2;
     { let m=0; for(let i=0;i<3;i++){ const to=st.to===i?1:0, d=to-st.f[i]; st.f[i]+=Math.sign(d)*Math.min(Math.abs(d),still?1:dt/1.35); m=Math.max(m,ez(st.f[i])); } st.v=m; }
     draw(still?12:12+(now-t0)/1000); constellations(now,fr);
-    if(cfg.onMove&&!moving) cfg.onMove(st.px,st.py,st.v);
     if(!shown){ shown=true; canvas.style.opacity='1'; canvas.dataset.ready='1'; if(cfg.onReady) cfg.onReady(); } };
   want=derive(cfg.state); setGoals(cfg.state.goals,true); haze=hazeTo=cfg.state.haze||0; if(cfg.state.values) cfg.values=cfg.state.values;
   raf=requestAnimationFrame(tick);
   let key='';
-  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } if(s.goals!==goals) setGoals(s.goals,!shown); hazeTo=s.haze||0; if(s.values) cfg.values=s.values; },
+  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs,s.mons]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } if(s.goals!==goals) setGoals(s.goals,!shown); hazeTo=s.haze||0; if(s.values) cfg.values=s.values; },
     focus:(i)=>{ st.to=i; }, hit:(i)=>{ st.pulse[i]=1; act=performance.now()+1200; }, hold:(ms)=>{ hold=performance.now()+ms; }, anchor:(i)=>gls[i]?[gls[i][0],gls[i][1]+st.v*cfg.tilt]:[W/2,H],
-    busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ st.th[i]=on?1:0; act=performance.now()+1500; } }, pause:()=>{ dead=true; cancelAnimationFrame(raf); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
+    busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ if(on) hovAt=performance.now(); st.th[i]=on?1:0; act=performance.now()+1500; } }, pause:()=>{ dead=true; cancelAnimationFrame(raf); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
 }
 
 /* Works out where every star and line is. The sky draws them itself (see HUB_LINES), so there is no extra layer to blend. */
@@ -584,11 +591,11 @@ window.World = (() => {
     return (list||[]).map((m)=>{ const k=[m.ra,m.rb].sort().join(''), two=m.ra!==m.rb&&L.pair[k]; let p;
       if(two){ const i=pn[k]=(pn[k]||0); pn[k]++; p=two[i%two.length]; if(i>=two.length) p=[p[0]+(rr()-.5)*.08,p[1]+rr()*60,p[2]*.9]; }
       else { const i=n[m.ra]++, sl=L.slots[m.ra]; p=i<sl.length?sl[i]:[m.ra/3+.03+rr()*.27,235+rr()*110,(L.wide?48:22)*(.8+rr()*.4)]; }
-      return { x:p[0]*L.w, z:p[1], px:p[2]*(two&&!L.wide?.45:1)*L.s, type:m.type, ra:m.ra, rb:m.rb, rise:Math.round(m.rise*50)/50 }; });
+      return { x:p[0]*L.w, z:p[1], px:p[2]*(two&&!L.wide?.45:1)*L.s, type:m.type, ra:m.ra, rb:m.rb, stone:m.stone, light:m.light, rise:Math.round(m.rise*50)/50 }; });
   }
   /* the three small constellation names, on wide screens */
   function label(){ const box=el('world'); if(!box||!L) return; let d=box.querySelector('.stars'); if(!d){ d=document.createElement('div'); d.className='stars'; box.appendChild(d); } const z=L.stars.zones, n=stars?stars.counts():[0,0,0];
-    const html=L.stars.labels?n.map((v,i)=>v?`<span style="left:${z[i][0]}px;top:${z[i][1]+z[i][3]*1.12+10}px">${names[i].replace(/[<&]/g,'')}, ${v} ${v===1?'HABIT':'HABITS'}</span>`:'').join(''):''; if(d.innerHTML!==html) d.innerHTML=html; box.appendChild(d); }
+    const html=L.stars.labels?n.map((v,i)=>v?`<span style="left:${z[i][0]}px;top:${z[i][1]+z[i][3]*1.12+10}px">${names[i].replace(/[<&]/g,'')}, ${v} ${v===1?'HABIT':'HABITS'}</span>`:'').join(''):''; if(d.dataset.t!==html){ d.dataset.t=html; d.innerHTML=html; } }   // never re-added: that would skip its fade
   const full=(s)=>Object.assign({},s,{ subs:place(s.subs) });
   function start(){
     const old=hub; if(old) old.pause(); hub=null; if(stars){ stars.stop(); stars=null; }
@@ -596,12 +603,11 @@ window.World = (() => {
     /* the last picture stays up, stretched to fit, until the new one is ready */
     const prev=[...box.querySelectorAll('canvas')]; prev.forEach((c)=>{ if(!old) c.remove(); else { c.style.width=L.w+'px'; c.style.height=L.h+'px'; } });
     const clear=()=>{ prev.forEach((c)=>c.remove()); if(old) old.stop(); };
-    let shift='none'; const mk=(z)=>{ const c=document.createElement('canvas'); c.style.cssText='position:absolute;left:0;top:0;width:'+L.w+'px;height:'+L.h+'px;'+z; box.appendChild(c); return c; };
+    const mk=(z)=>{ const c=document.createElement('canvas'); c.style.cssText='position:absolute;left:0;top:0;width:'+L.w+'px;height:'+L.h+'px;'+z; box.appendChild(c); return c; };
     const cv=mk('opacity:0;transition:opacity 1.2s ease'); let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
     try { stars=startStars(Object.assign({},L.stars,{ habits, still, fx })); } catch(e){ stars=null; } label();
     try {
       hub=startHub(cv,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, nsub, values:state.values, state:full(state),
-        onMove:(x,y,v)=>{ const m=Math.abs(x)+Math.abs(y)<.002?'none':'translate('+(-x*3).toFixed(1)+'px,'+(-y*3).toFixed(1)+'px)'; if(m!==shift){ shift=m; const h=el('home'); if(h) h.style.transform=m; } },
         onReady:()=>{ document.body.classList.add('worldready'); setTimeout(clear,old?1300:0); },
         onQ:(v)=>{ try{ sessionStorage.setItem('omt-q3',v.all); }catch(e){} }, onFps:(v,w)=>{ fps=v; worst=w; } }));
       if(!hub) clear(); if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.';
