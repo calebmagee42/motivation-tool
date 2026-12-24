@@ -59,7 +59,8 @@ const kindOf = c => { const k = OLD_SHAPES[c.shape] || c.shape, i = KINDS.findIn
 // checks: {habitId: {"2026-12-20": {n, at}}}
 // legacy: {"2026-12-16": 3}  tasks finished per day before habits existed (still counts toward total XP)
 // goals:  [{id, name, cat, type:'count'|'steps'|'streak', target, unit, deadline, links:[habitIds],
-//           manual:{day:n}, steps:[{id,name,due,done,doneDay}], start, doneAt, at, del}]
+//           manual:{day:n}, steps:[{id,name,due,done,doneDay}], start, doneAt, at, del,
+//           build: a KINDS key if you chose its building (otherwise it's a surprise), notes:{camp:{t,day}}}]
 function migrate(o) {
   o = o || {};
   if (o.v === 2) {
@@ -78,7 +79,7 @@ function saveLocal() { try { localStorage.setItem(STORE, JSON.stringify(db)); } 
 let hazeMemo = null;
 function save() { hazeMemo = null; saveLocal(); if (window.Sync) Sync.changed(); }
 
-let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits', latin: true, motion: 'auto' };
+let ui = { view: 'home', scale: 'day', prog: 'skyline', plan: 'habits', latin: true, motion: 'auto', build: 'surprise' };
 try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_STORE) || '{}') }; } catch (e) {}
 // older saved views map onto the new menu: Habits, Goals and Categories now live under Plan
 if (['habits', 'goals', 'cats'].includes(ui.view)) { ui.plan = ui.view; ui.view = 'plan'; }
@@ -293,13 +294,13 @@ function totals() {
 // 2 check-ins to clear it, up to 12. XP earned in the haze is held back and lands when it clears.
 function haze() {
   if (hazeMemo && hazeMemo.day === today()) return hazeMemo;
-  const out = { day: today(), left: 0, need: 0, amount: 0, bank: 0, bankCat: {} };
+  const out = { day: today(), left: 0, need: 0, amount: 0, bank: 0, bankCat: {}, cleared: [] };
   let run = 0, from = null;
   for (let d = pday(firstDay()); d <= now(); d = addDays(d, 1)) {
     const k = dstr(d), n = doneOn(k);
     if (n) {
       run = 0;
-      if (out.left) { out.left = Math.max(0, out.left - n); if (!out.left) { out.need = 0; from = null; } }
+      if (out.left) { out.left = Math.max(0, out.left - n); if (!out.left) { out.need = 0; from = null; out.cleared.push(k); } }
     } else if (k !== today() && dayScore(k) === 0) {
       run++;
       if (run >= 2) { out.left = Math.min(12, out.left + (run === 2 ? 4 : 2)); out.need = Math.max(out.need, out.left); from = from || k; }
@@ -332,7 +333,7 @@ function dayStreak() {
   return s;
 }
 
-// ---- the Long Walk: overall progress as a journey; each level is a landmark ----
+// ---- the Long Walk: your whole story, on the road to the next Aurora Nova; each level is a place you pass ----
 const LANDMARKS = ['The Threshold', 'First Light', 'The Dunes', 'Stone Circle', 'The Gate', 'Long Shadow', 'The Ridge', 'Quiet Valley', 'The Tower', 'Ember Fields', 'The Arch', 'Glass Sea', 'High Mesa', 'The Obelisk', 'Far Signal'];
 const ROMAN = ['', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
 const landmark = lvl => { const lap = Math.floor((lvl - 1) / LANDMARKS.length); return LANDMARKS[(lvl - 1) % LANDMARKS.length] + (lap < ROMAN.length ? ROMAN[lap] : ` ${lap + 1}`); };
@@ -362,100 +363,86 @@ function clarity() {
   const vals = days.map(x => x.v).filter(v => v !== null);
   return { days, pct: vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 100) : null };
 }
-const bez = (t, p) => { const u = 1 - t; return [u * u * u * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t * t * t * p[3][0], u * u * u * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t * t * t * p[3][1]]; };
-// A journey is a path across the dunes with landmarks on it and a walker at your position.
-// The Long Walk is your overall level; every goal has its own journey to a finish monument.
-const PATH = [[20, 300], [150, 262], [230, 196], [356, 150]];
-const pathPt = tt => bez(tt, PATH);
-function pathD(a, b) {
-  let d = 'M' + pathPt(a).map(n => n.toFixed(1)).join(' ');
-  for (let i = 1; i <= 36; i++) d += ' L' + pathPt(a + (b - a) * i / 36).map(n => n.toFixed(1)).join(' ');
-  return d;
+// ---- journeys: every goal is an expedition to the building that joins your city when you arrive (drawn by trail.js) ----
+// Each goal has a building from the start. You can choose it (Settings); otherwise it stays hidden until you arrive.
+const goalKind = g => { const i = KINDS.findIndex(k => k[0] === g.build); if (i >= 0) return i; let n = 7; for (const c of g.id) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n % KINDS.length; };
+const hidden = g => !reached(g) && !KINDS.some(k => k[0] === g.build);
+const goalBuilding = g => tc(KINDS[goalKind(g)][1].toLowerCase());
+const reachedMsg = gs => `Goal reached: ${gs.map(g => g.name).join(', ')} · +${GOAL_XP} XP. ${gs.length > 1 ? 'New buildings join' : `The ${KINDS[goalKind(gs[0])][1].toLowerCase()} joins`} your city.`;
+const shortDay = d => pday(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
+const STREAK_MARKS = [7, 30, 50, 100, 200, 365];
+// the day a count goal passed n
+function countDay(g, n) {
+  const per = {};
+  for (const hid of g.links || []) for (const [d, c] of Object.entries(db.checks[hid] || {})) if (d >= (g.start || '')) per[d] = (per[d] | 0) + (c.n | 0);
+  for (const [d, v] of Object.entries(g.manual || {})) per[d] = (per[d] | 0) + (v | 0);
+  let a = 0;
+  for (const d of Object.keys(per).sort()) { a += per[d]; if (a >= n) return d; }
+  return null;
 }
-function lifeJourney(t) {
-  const here = 0.42, frac = (t.pts % PER_LEVEL) / PER_LEVEL, marks = [];
-  for (let L = Math.max(1, t.lvl - 3); L <= t.lvl + 4; L++) {
-    const tt = here + (L - (t.lvl + frac)) * 0.17;
-    if (tt >= 0.03 && tt <= 0.97) marks.push({ t: tt, past: L <= t.lvl, label: L === t.lvl + 1 ? `LV ${L} · ${landmark(L).toUpperCase()}` : '', next: L === t.lvl + 1 });
+// the first time a habit's streak got to each milestone: [{n, day}]
+function streakFirsts(h, marks) {
+  const out = [], end = now();
+  let run = 0, d = range(h.period, pday(h.start || today()))[0];
+  for (let i = 0; i < 5000 && d <= end; i++, d = next(h.period, d)) {
+    if (paused(h, d)) continue;
+    if (met(h, d)) { run++; if ((marks.includes(run) || run % 365 === 0) && !out.some(x => x.n === run)) { const e = range(h.period, d)[1]; out.push({ n: run, day: dstr(e < end ? e : end) }); } }
+    else if (range(h.period, d)[1] < end) run = 0;
   }
-  return { key: 'life', tTo: here, marks, finish: null };
+  return out;
 }
-function goalMarks(g) {
-  const { tgt } = goalProgress(g);
-  if (g.type === 'steps') return (g.steps || []).slice(0, -1).map((st, i, a) => ({ f: (i + 1) / (a.length + 1), done: st.done, name: st.name }));
-  if (g.type === 'streak') return [7, 30, 50, 100, 200, 365].filter(n => n < tgt).map(n => ({ f: n / tgt, n, name: `${n} in a row` }));
-  return [0.25, 0.5, 0.75].map(f => ({ f, n: Math.round(tgt * f), name: `${Math.round(tgt * f)}${g.unit ? ' ' + g.unit : ''}` }));
+// the camps on the way: steps, streak milestones, or the quarter marks. The last step is the destination itself.
+function goalCamps(g) {
+  const { cur, tgt } = goalProgress(g), all = reached(g), note = k => (g.notes || {})[k];
+  if (g.type === 'steps') return (g.steps || []).slice(0, -1).map((st, i, a) => ({ key: st.id, f: (i + 1) / (a.length + 1), done: st.done, day: st.doneDay, name: st.name, note: note(st.id) }));
+  if (g.type === 'streak') return STREAK_MARKS.filter(n => n < tgt).map(n => ({ key: 'n' + n, f: n / tgt, done: all || cur >= n, name: `${n} in a Row`, note: note('n' + n) }));
+  const seen = {};
+  return [25, 50, 75].map(q => { const n = Math.max(1, Math.round(tgt * q / 100)); return { key: 'q' + q, n, f: n / tgt }; }).filter(m => m.n < tgt && !seen[m.n] && (seen[m.n] = 1))
+    .map(m => ({ ...m, done: all || cur >= m.n, day: cur >= m.n ? countDay(g, m.n) : null, name: `${m.n}${g.unit ? ' ' + g.unit : ''}`, note: note(m.key) }));
 }
-function goalJourney(g) {
-  const { cur, tgt } = goalProgress(g), p = reached(g) ? 1 : Math.min(1, cur / tgt), t0 = 0.06, t1 = 0.9;
-  const ms = goalMarks(g);
-  const nextIdx = ms.findIndex(m => g.type === 'steps' ? !m.done : m.f > p);
-  const marks = ms.map((m, i) => ({ t: t0 + (t1 - t0) * m.f, past: g.type === 'steps' ? m.done : m.f <= p, label: i === nextIdx && !reached(g) ? m.name.toUpperCase().slice(0, 28) : '', next: i === nextIdx && !reached(g) }));
-  let tTo = t0 + (t1 - t0) * p;
-  if (!reached(g) && marks.some(m => Math.abs(m.t - tTo) < 0.02)) tTo += 0.025;   // stand just past a landmark, not on it
-  return { key: 'g:' + g.id, tTo, marks, finish: { t: t1 + 0.02, lit: reached(g), label: g.name.toUpperCase().slice(0, 26), next: nextIdx === -1 && !reached(g) } };
+// steps can be ticked in any order, so he stands at the share that's done
+const goalPart = g => { const { cur, tgt } = goalProgress(g); return reached(g) ? 1 : Math.min(1, cur / tgt); };
+// how high the sun stands over a journey, 0 to 1: it sinks as a goal falls behind
+function daylight(g) {
+  if (reached(g)) return 1;
+  const d = daysLeft(g); if (d !== null && d < 0) return 0;
+  const { cur, tgt } = goalProgress(g);
+  if (!g.deadline && g.type !== 'steps') return 0.85;
+  if (g.type === 'steps') { const late = (g.steps || []).filter(x => !x.done && x.due && x.due < today()).length; return Math.max(0, 0.9 - 1.8 * late / tgt); }
+  if (g.type !== 'count') return 0.85;
+  const s = pday(g.start || today()), e = pday(g.deadline), frac = Math.min(1, Math.max(0, (now() - s) / Math.max(1, e - s)));
+  return Math.max(0, Math.min(1, 0.8 + (cur / tgt - frac) * 2.6));
 }
-let walkAnim = { key: null, t: null, raf: 0 };
-function walkerSvg() {
-  return `<g class="walker"><g class="bob"><circle cx="0" cy="-21" r="3.4"/><path d="M-2.6 -17h5.2l1.4 11h-8z"/>
-    <line class="leg l1" x1="-1.2" y1="-6.5" x2="-1.2" y2="3" stroke="#1A0904" stroke-width="2.2" stroke-linecap="round"/>
-    <line class="leg l2" x1="1.2" y1="-6.5" x2="1.2" y2="3" stroke="#1A0904" stroke-width="2.2" stroke-linecap="round"/>
-    <line class="arm a1" x1="-2.4" y1="-15" x2="-3.6" y2="-8" stroke="#1A0904" stroke-width="1.6" stroke-linecap="round"/>
-    <line class="arm a2" x1="2.4" y1="-15" x2="3.6" y2="-8" stroke="#1A0904" stroke-width="1.6" stroke-linecap="round"/></g></g>`;
+const GLOWS = [[.62, 1.7, 1.95], [2.6, 1.15, .42], [2.6, 2, 1.15]];
+const seedOf = id => { let n = 3; for (const c of id) n = (n * 33 + c.charCodeAt(0)) % 997; return n / 100; };
+function goalTrail(g, t) {
+  const r = rootsOf(g.cat)[0] || 0;
+  return { key: g.id, p: goalPart(g), kind: goalKind(g), surprise: hidden(g), done: reached(g), sun: daylight(g), life: worldState(t).third[r], haze: reached(g) ? 0 : haze().amount, glow: GLOWS[r], seed: seedOf(g.id),
+    camps: goalCamps(g).map(m => ({ f: +m.f.toFixed(4), done: !!m.done })), still: isStill() };
 }
-function renderJourney(cfg) {
-  const sc = tt => 1.15 - tt * 0.85;
-  let marks = '', label = '';
-  for (const m of cfg.marks) {
-    const [x, y] = pathPt(m.t), k = sc(m.t), w = 9 * k, h = 30 * k;
-    marks += `<rect x="${(x - w / 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${m.past ? '#5E2209' : '#A64418'}"/>`;
-    if (m.past) marks += `<rect class="lit" x="${(x - w / 2).toFixed(1)}" y="${(y - h - 3 * k).toFixed(1)}" width="${w.toFixed(1)}" height="${(3 * k).toFixed(1)}" fill="#F7C873"/>`;
-    if (m.next) marks += `<circle class="beacon" cx="${x.toFixed(1)}" cy="${(y - h - 2).toFixed(1)}" r="4" fill="none" stroke="#FFE6A8" stroke-width="1.5"/><circle class="glow" cx="${x.toFixed(1)}" cy="${(y - h - 2).toFixed(1)}" r="2.6" fill="#FFE6A8"/>`;
-    if (m.label) label = `<text paint-order="stroke" stroke="#F2A866" stroke-width="4" stroke-linejoin="round" x="${x.toFixed(1)}" y="${(y - h - 12).toFixed(1)}" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="600" font-size="11" letter-spacing=".08em" fill="#2A0F05">${esc(m.label)}</text>`;
+// the Long Walk ends where all three monuments stand free: the new dawn
+const novaParts = t => t.roots.map(r => Math.min(1, r.xp / PER_LEVEL / FULL));
+const novaPart = t => novaParts(t).reduce((a, b) => a + b, 0) / 3;
+const novaName = () => ui.latin ? 'Aurora Nova' : 'New Dawn';
+function lifeTrail(t) {
+  const p = novaPart(t), c = clarity().pct;
+  return { key: 'life', p, kind: 9, surprise: false, done: p >= 1, sun: c === null ? 0.8 : 0.25 + 0.75 * c / 100, life: worldState(t).life, haze: haze().amount, glow: [2.7, 1.75, .9], seed: 4.2, camps: [.25, .5, .75].map(f => ({ f, done: p >= f })), still: isStill() };
+}
+// ---- the chronicle: real moments, worked out from what you've done ----
+function chronicle() {
+  const out = [], add = (d, t, c, s, q) => { if (d) out.push({ d, t, c, s, q }); };
+  const fd = firstDay();
+  if (db.habits.length || liveGoals().length || Object.keys(db.legacy).length) add(fd, 'The walk began', '#FFE7B0');
+  for (const h of liveHabits()) for (const x of streakFirsts(h, STREAK_MARKS)) add(x.day, `${x.n} ${unitWord(h)}s in a row`, cat(h.cat).color, h.name);
+  for (const g of liveGoals()) {
+    const col = cat(g.cat).color;
+    for (const m of goalCamps(g)) if (m.note) add(m.day || m.note.day, `Camp at ${m.name}`, col, g.name, m.note.t);
+    if (reached(g)) add(g.doneAt, `Reached ${g.name}`, col, `The ${KINDS[goalKind(g)][1].toLowerCase()} joined your city`, ((g.notes || {}).end || {}).t);
   }
-  let fin = '';
-  if (cfg.finish) {
-    const [x, y] = pathPt(cfg.finish.t);
-    fin = `<path d="M${x - 10} ${y} L${x - 4} ${y - 48} L${x} ${y - 66} L${x + 4} ${y - 48} L${x + 10} ${y} Z" fill="${cfg.finish.lit ? '#5E2209' : '#A64418'}"/>
-      <circle class="${cfg.finish.lit ? 'glow' : 'beacon'}" cx="${x}" cy="${y - 68}" r="${cfg.finish.lit ? 9 : 4}" fill="${cfg.finish.lit ? '#FFE6A8' : 'none'}" stroke="#FFE6A8" stroke-width="1.5" opacity="${cfg.finish.lit ? .9 : 1}"/>
-      ${cfg.finish.lit ? `<circle class="glow" cx="${x}" cy="${y - 68}" r="26" fill="#F7C873" opacity=".3"/>` : ''}
-      <text paint-order="stroke" stroke="#F2A866" stroke-width="4" stroke-linejoin="round" x="${Math.min(x, 360)}" y="${y - 80}" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="600" font-size="11" letter-spacing=".08em" fill="#2A0F05">${cfg.finish.lit ? 'REACHED · ' : ''}${esc(cfg.finish.label)}</text>`;
-  }
-  let sand = '';
-  for (let i = 0; i < 9; i++) sand += `<circle class="sand" cx="${410 + i * 7}" cy="${(170 + (i * 37) % 120).toFixed(0)}" r="${(0.8 + (i % 3) * 0.5).toFixed(1)}" fill="#FFE6C8" style="animation-delay:${(-i * 1.37).toFixed(2)}s;animation-duration:${(6 + (i % 4) * 1.6).toFixed(1)}s"/>`;
-  $('skyline').innerHTML = `<g class="dune d1"><path d="M-20 214 Q 120 192 230 200 T 420 190 L420 300 L-20 300 Z" fill="#B9531F"/></g>
-    <g class="dune d2"><path d="M-20 252 Q 150 228 260 244 T 420 236 L420 300 L-20 300 Z" fill="#8C3510"/></g>
-    <path d="M0 284 Q 120 268 230 280 T 400 272 L400 300 L0 300 Z" fill="#5E2209"/>
-    ${cfg.finish ? '' : '<path d="M352 150 L358 96 L361 74 L364 96 L370 150 Z" fill="#B9531F" opacity=".8"/>'}
-    <path class="ahead" d="${pathD(cfg.tTo, 1)}" fill="none" stroke="#FFD9B5" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="2 6"/>
-    <path class="walked" d="${pathD(0, cfg.tTo)}" fill="none" stroke="#F7C873" stroke-width="2.5" stroke-linecap="round"/>
-    ${marks}${fin}${label}${walkerSvg()}${sand}`;
-  placeWalker(cfg);
+  for (const d of haze().cleared) add(d, 'The haze cleared', '#E8A86A');
+  return out.map((x, i) => ({ ...x, i })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.i - a.i);
 }
-// walk the figure from where it was to where it is now, drawing the path behind it
-function placeWalker(cfg) {
-  const svg = $('skyline'), w = svg.querySelector('.walker'), walked = svg.querySelector('.walked'), ahead = svg.querySelector('.ahead');
-  const still = isStill();
-  let from = walkAnim.key === cfg.key && walkAnim.t !== null ? walkAnim.t : Math.max(0.01, cfg.tTo - 0.16);
-  if (still || Math.abs(from - cfg.tTo) < 0.002) from = cfg.tTo;
-  cancelAnimationFrame(walkAnim.raf);
-  walkAnim.key = cfg.key;
-  const set = tt => {
-    const [x, y] = pathPt(tt), k = 1.15 - tt * 0.85;
-    w.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(k * 1.05).toFixed(3)})`);
-    walked.setAttribute('d', pathD(0, tt)); ahead.setAttribute('d', pathD(tt, 1));
-    walkAnim.t = tt;
-  };
-  if (from === cfg.tTo) { set(cfg.tTo); w.classList.remove('moving'); return; }
-  const dur = 900 + Math.abs(cfg.tTo - from) * 5000, t0 = performance.now();
-  w.classList.add('moving');
-  const step = now => {
-    const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 2.2);
-    set(from + (cfg.tTo - from) * e);
-    if (p < 1) walkAnim.raf = requestAnimationFrame(step); else w.classList.remove('moving');
-  };
-  set(from); walkAnim.raf = requestAnimationFrame(step);
-}
+let chronAll = false;
 function selectedJourney() {
   const g = ui.journey && ui.journey !== 'life' ? liveGoals().find(x => x.id === ui.journey) : null;
   return g || null;
@@ -484,7 +471,9 @@ function worldState(t) {
     // it rises with its parent, but can also rise by itself
     return { type: kindOf(c), ra: rs[0], rb: rs[rs.length - 1], stone: stoneOf(c), light: lampOf(c), rise: Math.max(...rs.map(i => rise[i]), Math.pow(Math.min(1, c.xp / PER_LEVEL / SUB_FULL), 0.8)) };
   });
-  return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, mons: { s: t.roots.map(stoneOf), l: t.roots.map(lampOf) }, goals: got, haze: hz.amount,
+  return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, mons: { s: t.roots.map(stoneOf), l: t.roots.map(lampOf) }, goals: got,
+    builds: liveGoals().filter(reached).sort((a, b) => a.doneAt < b.doneAt ? -1 : a.doneAt > b.doneAt ? 1 : 0).map(goalKind),   // the city, in the order it was built
+    haze: hz.amount,
     values: [tl.n ? tl.done / tl.n : 0, Math.min(0.97, Math.max(0.08, moon)), (0.55 + 0.4 * (cl === null ? 0.4 : cl / 100)) * (1 - 0.6 * hz.amount)] };
 }
 function starList() {
@@ -700,33 +689,66 @@ function saveCat() {
   save(); closeSheet(); render(); toast(s.id ? 'Saved.' : `${v.name} added. Its building is out there in the sand.`);
 }
 function journeyPicker(t) {
-  const sel = selectedJourney() ? ui.journey : 'life', xp = t.pts % PER_LEVEL;
+  const sel = selectedJourney() ? ui.journey : 'life';
   const row = (id, title, sub, pct, col) => `<button class="jpick${sel === id ? ' on' : ''}" data-a="journey" data-id="${esc(id)}" style="--c:${col}" aria-pressed="${sel === id}">
     <span class="t"><span class="name">${esc(title)}</span><small>${esc(sub)}</small></span><span class="mbar"><i style="width:${pct}%;background:${col}"></i></span></button>`;
   const gs = liveGoals().slice().sort((a, b) => reached(a) - reached(b));
-  return `<div class="jpicks">${row('life', 'The Long Walk', `Level ${t.lvl} · ${PER_LEVEL - xp} XP to ${landmark(t.lvl + 1)}`, xp, '#F7C873')}
+  return `<div class="jpicks">${row('life', 'The Long Walk', `${Math.floor(novaPart(t) * 100)}% of the Way to ${novaName()}`, Math.round(novaPart(t) * 100), '#F7C873')}
     ${gs.map(g => { const p = goalProgress(g); return row(g.id, g.name, reached(g) ? 'Reached' : `${cat(g.cat).name} · ${g.type === 'steps' ? `Step ${Math.min(p.cur + 1, p.tgt)} of ${p.tgt}` : `${p.cur} of ${p.tgt}`}`, reached(g) ? 100 : Math.min(100, Math.round(p.cur / p.tgt * 100)), esc(cat(g.cat).color)); }).join('')}
-    ${gs.length ? '' : '<p class="empty-line">Every goal you set gets its own journey here.</p>'}</div>`;
+    ${gs.length ? '' : '<p class="empty-line">Every goal you set becomes an expedition here.</p>'}</div>`;
+}
+function campRow(g, m, fin) {
+  const day = m.day ? shortDay(m.day) : '';
+  return `<li class="${m.done ? 'done' : ''}${fin ? ' fin' : ''}"><i></i><div class="camp"><span class="name">${esc(m.name)}</span>${day ? `<small>${esc(day)}</small>` : ''}
+    ${m.note ? `<button class="cnote" data-a="note" data-id="${esc(g.id)}" data-k="${esc(m.key)}" aria-label="Edit your note at ${esc(m.name)}">${esc(m.note.t)}</button>` : m.done ? `<button class="addnote" data-a="note" data-id="${esc(g.id)}" data-k="${esc(m.key)}" aria-label="Leave a note at ${esc(m.name)}">Leave a Note</button>` : ''}</div></li>`;
+}
+function endCamp(g) {
+  const last = g.type === 'steps' ? (g.steps || []).slice(-1)[0] : null;
+  return { key: 'end', name: last ? last.name : g.type === 'streak' ? `${goalProgress(g).tgt} in a Row` : `${goalProgress(g).tgt}${g.unit ? ' ' + g.unit : ''}`, done: reached(g), day: g.doneAt, note: (g.notes || {}).end };
 }
 function goalJourneyPanel(g) {
-  const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), p = pace(g), mo = momentum(g);
-  const ms = goalMarks(g);
-  const stops = [...ms.map(m => ({ name: m.name, done: g.type === 'steps' ? m.done : (reached(g) || cur >= (m.n || 0)) })), { name: g.type === 'steps' ? (g.steps || []).slice(-1)[0]?.name || 'Finish' : 'The finish', done: reached(g), fin: true }];
+  const c = cat(g.cat), col = esc(c.color), { cur, tgt } = goalProgress(g), p = pace(g), mo = momentum(g), hid = hidden(g);
+  const art = hid ? `<svg class="bicon" viewBox="0 0 48 38" style="--c:${col}" aria-hidden="true"><path d="M4 34C8 24 10 30 14 20S22 6 26 10s4 10 8 12 6 6 10 12z" opacity=".55"/><circle class="lt" cx="25" cy="22" r="3"/></svg>` : icon(goalKind(g), col);
   return `<div><div class="lrow"><span class="lab" style="color:${col}">${esc(c.name.toUpperCase())} · ${g.type === 'count' ? 'COUNT UP' : g.type.toUpperCase()}</span><span class="bignum" style="color:${col}">${cur}<small style="font-size:.6em;color:var(--holo-mute)">/${tgt}</small></span></div>
-      <div class="gname" style="margin:4px 0 8px">${esc(g.name)}</div>
-      <p class="goalstatus">${reached(g) ? 'Reached. The finish is lit.' : `${esc(g.type === 'streak' ? 'Keep the streak going.' : tc(timeLeft(g)))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(tc(p.txt))}</span>` : ''}${mo !== null ? ` · Habits ${mo}% Kept Lately` : ''}`}</p></div>
-    <div><span class="lab">LANDMARKS ON THE WAY</span><ol class="stops">${stops.map(st => `<li class="${st.done ? 'done' : ''}${st.fin ? ' fin' : ''}" style="--c:${col}"><i></i>${esc(st.name)}</li>`).join('')}</ol></div>
+      <p class="goalstatus">${reached(g) ? `Reached on ${esc(shortDay(g.doneAt))}.` : `${esc(g.type === 'streak' ? 'Keep the streak going.' : tc(timeLeft(g)))}${p ? ` · <span class="${p.bad ? 'bad' : ''}">${esc(tc(p.txt))}</span>` : ''}${mo !== null ? ` · Habits ${mo}% Kept Lately` : ''}`}</p></div>
+    <div class="ending">${art}<span class="t"><span class="lab">${reached(g) ? 'NOW IN YOUR CITY' : 'AT THE END OF THE ROAD'}</span><b>${hid ? 'A Surprise Until You Arrive' : esc(goalBuilding(g))}</b></span>${!reached(g) && ui.build === 'choose' ? `<button class="mini" data-a="gedit" data-id="${esc(g.id)}">${hid ? 'Choose' : 'Change'}</button>` : ''}</div>
+    <div><span class="lab">CAMPS ON THE WAY</span><ol class="stops" style="--c:${col}">${goalCamps(g).map(m => campRow(g, m)).join('')}${campRow(g, endCamp(g), true)}</ol></div>
     <button class="btn" data-a="goal" data-id="${esc(g.id)}">Open Goal</button>`;
 }
+// one line under the scene that says what the land is telling you
+function trailLine(g, t) {
+  const hz = haze();
+  if (g && reached(g)) return `You've Arrived at the ${goalBuilding(g)}`;
+  if (hz.left) return `Resting Until the Haze Clears · ${tc(plural(hz.left, 'check-in'))} to Go`;
+  if (!g) return novaPart(t) >= 1 ? `${novaName()} Is Before You` : `Level ${t.lvl} · Passing ${landmark(t.lvl)}`;
+  const p = pace(g), d = daysLeft(g);
+  if (d !== null && d < 0) return `The Sun Has Set · ${tc(timeLeft(g))}`;
+  if (p && p.bad) return `The Sun Is Sinking · ${tc(p.txt)}`;
+  const m = goalCamps(g).find(x => !x.done);
+  return m ? `Next Camp · ${m.name}` : 'The Last Stretch';
+}
 function viewJourney(t) {
-  const g = selectedJourney();
-  const jg = g, pc = jg ? (reached(jg) ? 100 : Math.min(100, Math.round(goalProgress(jg).cur / goalProgress(jg).tgt * 100))) : 0;
-  const head = `<div class="walkbox"><div class="walkhead"><b>${jg ? `${pc}%` : `Day ${walkDay()}`}</b><span>${esc(jg ? jg.name : 'The Long Walk')}</span></div><svg class="skyline" id="skyline" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></div>`;
-  if (g) return head + journeyPicker(t) + goalJourneyPanel(g);
-  return head + journeyPicker(t) + lifePanel(t);
+  const g = selectedJourney(), p = g ? goalPart(g) : novaPart(t), pc = Math.floor(p * 100 + 1e-6), camps = g ? goalCamps(g) : [.25, .5, .75].map(f => ({ f, done: p >= f }));
+  return `<div class="walkbox" id="trail"><div class="walkhead"><b>${pc}%</b><span>${esc(g ? g.name : `The Long Walk · Day ${walkDay()}`)}</span></div></div>
+    <div class="road" style="--c:${g ? esc(cat(g.cat).color) : '#F7C873'}"><span class="rail"><i style="width:${(p * 100).toFixed(1)}%"></i>${camps.map(m => `<u class="${m.done ? 'on' : ''}" style="left:${(m.f * 100).toFixed(1)}%"></u>`).join('')}<u class="end${p >= 1 ? ' on' : ''}" style="left:100%"></u></span><p>${esc(trailLine(g, t))}</p></div>
+    ${journeyPicker(t)}${g ? goalJourneyPanel(g) : lifePanel(t)}`;
+}
+function noteSheet(s) {
+  const g = liveGoals().find(x => x.id === s.id), m = g && [...goalCamps(g), endCamp(g)].find(x => x.key === s.k); if (!m) { closeSheet(); return; }
+  $('sheetInner').innerHTML = `<form id="noteForm" novalidate><div class="sheethead"><div><div class="lab" style="color:${esc(cat(g.cat).color)}">${esc(g.name.toUpperCase())}</div><h2 id="sheetTitle">${esc(m.name)}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
+    <label class="field"><span class="lab">YOUR NOTE</span><textarea id="noteText" rows="4" maxlength="280" placeholder="What do you want to remember from here?" autofocus>${esc(m.note ? m.note.t : '')}</textarea></label>
+    <p class="empty-line">It stays at this camp, and in the Long Walk's chronicle.</p>
+    <button class="btn solid wide">SAVE</button>${m.note ? '<button type="button" class="btn" data-a="rmnote">Remove Note</button>' : ''}</form>`;
+}
+function saveNote(text) {
+  const s = sheetState, g = liveGoals().find(x => x.id === s.id); if (!g) { closeSheet(); return; }
+  const notes = { ...(g.notes || {}) }, old = notes[s.k];
+  if (text.trim()) notes[s.k] = { t: text.trim(), day: old ? old.day : today() }; else delete notes[s.k];
+  g.notes = notes; g.at = nowIso(); save(); closeSheet(); render();
+  if (text.trim() || old) toast(text.trim() ? 'Note left at camp.' : 'Note removed.');
 }
 function lifePanel(t) {
-  const cl = clarity(), xp = t.pts % PER_LEVEL;
+  const cl = clarity(), parts = novaParts(t), ev = chronicle(), show = chronAll ? ev : ev.slice(0, 8);
   const strip = cl.days.map((d, i) => `<div class="cl${i === 13 ? ' now' : ''}" title="${esc(d.k)}"><i style="height:${d.v === null ? 4 : Math.max(4, Math.round(d.v * 100))}%;opacity:${d.v === null ? .25 : (.45 + .55 * d.v).toFixed(2)}"></i></div>`).join('');
   // year map: 26 weeks back, Monday to Sunday
   const startW = addDays(weekStart(now()), -25 * 7), fd = firstDay();
@@ -740,13 +762,11 @@ function lifePanel(t) {
   const checks = Object.values(db.checks).reduce((a, c) => a + Object.values(c).reduce((b, v) => b + (v.n | 0), 0), 0)
     + db.habits.filter(h => h.kind === 'task' && h.done).length + Object.values(db.legacy).reduce((a, n) => a + (n | 0), 0);
   const bestAny = Math.max(0, ...liveHabits().map(best));
-  const passed = [];
-  for (let L = Math.max(2, t.lvl - 2); L <= t.lvl; L++) passed.push(L);
   const msg = cl.pct === null ? 'Add a daily habit and your star brightens as you keep it.' : cl.pct >= 80 ? 'Strong and steady.' : cl.pct >= 50 ? 'Getting there. A few more full days will lift it.' : 'One habit today starts to lift it.';
-  return `<div><div class="lrow"><span class="lab">NEXT LANDMARK</span><span class="tag">${PER_LEVEL - xp} XP</span></div>
-      <div class="gname" style="margin:4px 0 8px">Level ${t.lvl + 1} · ${esc(landmark(t.lvl + 1))}</div>
-      <div class="bar big"><i style="width:${xp}%;background:#F7C873"></i></div>
-      ${passed.length ? `<p class="empty-line" style="margin-top:8px">Behind you: ${passed.map(L => esc(landmark(L))).join(' · ')}</p>` : ''}</div>
+  return `<div><span class="lab">AT THE END OF THE ROAD</span><div class="gname" style="margin:4px 0 6px">${novaName()}</div>
+      <p class="empty-line">${novaPart(t) >= 1 ? 'All three monuments stand free. You have reached the new dawn.' : 'The new dawn, where the land begins again. You reach it when all three monuments stand free of the sand.'}</p>
+      <div class="nova">${t.roots.map((r, i) => `<div><span>${esc(r.name)}</span><span class="bar"><i style="width:${(parts[i] * 100).toFixed(1)}%;background:${r.color}"></i></span><small>${Math.floor(parts[i] * 100)}%</small></div>`).join('')}</div></div>
+    <div><span class="lab">THE CHRONICLE</span>${ev.length ? `<ol class="chron">${show.map(e => `<li style="--c:${esc(e.c)}"><time datetime="${e.d}">${esc(shortDay(e.d))}</time><div><b>${esc(e.t)}</b>${e.s ? `<small>${esc(e.s)}</small>` : ''}${e.q ? `<q>${esc(e.q)}</q>` : ''}</div></li>`).join('')}</ol>${ev.length > 8 ? `<button class="addsub" data-a="chron">${chronAll ? 'Show Fewer' : `Show All ${ev.length} Moments`}</button>` : ''}` : '<p class="empty-line">Your first moments will be written here.</p>'}</div>
     <div><div class="lrow"><span class="lab">CLARITY · LAST 14 DAYS</span><span class="bignum">${cl.pct === null ? '—' : cl.pct + '%'}</span></div>
       <div class="clarity">${strip}</div><p class="empty-line">${esc(msg)} Clarity sets how bright your North Star shines.</p></div>
     <div><div class="lrow"><span class="lab">YOUR YEAR</span><span class="count">Last 26 Weeks</span></div><div class="yearmap">${cells}</div></div>
@@ -833,7 +853,7 @@ function render() {
     $('view').className = ui.view;
     $('view').innerHTML = `<div class="${ui.view === 'today' ? 'open' : 'glass'}">${ui.view === 'today' ? viewToday() : ui.view === 'plan' ? (ui.plan === 'goals' ? viewGoals() : ui.plan === 'cats' ? viewCats(t) : viewHabits()) : viewProgress(t)}</div>`;
     fitList();
-    if (ui.view === 'progress' && ui.prog === 'journey') { const g = selectedJourney(); renderJourney(g ? goalJourney(g) : lifeJourney(t)); } else walkAnim.key = null;
+    if (ui.view === 'progress' && ui.prog === 'journey') { const g = selectedJourney(); Trail.show($('trail'), g ? goalTrail(g, t) : lifeTrail(t)); }
   }
   if (!booted) { booted = true; World.boot({ state: worldState(t), habits: starList(), names: starNames(), focus: i, still: isStill(), onLayout: render }); }
   else { World.update(worldState(t), starList(), starNames()); World.focus(i); }
@@ -863,6 +883,8 @@ function settingsSheet() {
     <p class="lab">TITLES</p>${seg('latin', [['1', 'LATIN'], ['0', 'ENGLISH']], ui.latin ? '1' : '0')}
     <p class="lab">MOTION</p>${seg('motion', [['auto', 'LIKE MY DEVICE'], ['on', 'ON'], ['off', 'OFF']], ui.motion)}
     <p class="empty-line">${ui.motion === 'auto' && deviceStill() ? 'Your device asks apps for less motion, so the sky is holding still. Choose On to see it move.' : isStill() ? 'The sky holds still and changes happen at once.' : 'The sky moves, and sparks fly when you check things off.'}</p>
+    <p class="lab">GOAL BUILDINGS</p>${seg('build', [['surprise', 'SURPRISE ME'], ['choose', 'LET ME CHOOSE']], ui.build)}
+    <p class="empty-line">${ui.build === 'choose' ? 'Pick the building when you add or edit a goal. It waits on the horizon of its journey.' : 'Each goal\'s building stays hidden in blowing sand until you arrive.'}</p>
     ${World.problem() ? `<p class="empty-line bad">${esc(World.problem())}</p>` : ''}
     ${World.fps() ? `<p class="empty-line">Last move: ${World.fps()} frames a second, longest gap ${World.worst()} ms, ${Math.round(World.quality().all * 100)}% sharpness.</p>` : ''}
     <section id="account" class="account"></section>`;
@@ -921,7 +943,7 @@ function toggle(id) {
   save();
   const after = totals(), gained = after.pts - before.pts, c = cat(h.cat);
   const hz1 = haze();
-  if (newly.length) { toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP. A new building rises in the city.`); render(); return; }
+  if (newly.length) { toast(reachedMsg(newly)); render(); return; }
   if (hz0.left && !hz1.left) { toast(gained > 0 ? `The haze has cleared. +${gained} XP landed.` : 'The haze has cleared.'); render(); return; }
   if (hz1.left) { if (hz1.left < hz0.left) toast(`${plural(hz1.left, 'check-in')} until the haze clears · ${hz1.bank} XP saved`); render(); return; }
   const fed = h.kind === 'habit' && units(h, dstr(listDay())) > 0 ? goalsFor(h).filter(g => g.type === 'count' && !reached(g)) : [];
@@ -956,12 +978,12 @@ function openSheet(st) {
 function closeSheet() { sheetState = null; $('sheet').hidden = true; document.body.classList.remove('locked'); }
 function blankForm(kind) {
   return { kind: kind || 'habit', name: '', cat: liveCats()[0] ? liveCats()[0].id : 'mind', period: 'day', mode: 'once', target: 3, days: [], newCat: false, catName: '', catPar: ['mind'],
-    goals: [], gtype: 'count', gtarget: 20, unit: '', deadline: '', links: [], steps: [], stepName: '', stepDue: '' };
+    goals: [], gtype: 'count', gtarget: 20, unit: '', deadline: '', links: [], steps: [], stepName: '', stepDue: '', build: '' };
 }
 
 function renderSheet() {
   const s = sheetState; if (!s) return;
-  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'look') lookSheet(s); else if (s.type === 'settings') settingsSheet(); else renderDetail(s);
+  if (s.type === 'form') renderForm(s); else if (s.type === 'goal') renderGoal(s); else if (s.type === 'cat') catSheet(s); else if (s.type === 'look') lookSheet(s); else if (s.type === 'settings') settingsSheet(); else if (s.type === 'note') noteSheet(s); else renderDetail(s);
 }
 function seg(name, opts, val) {
   return `<div class="seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === val}" data-f="${esc(name)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -1008,6 +1030,7 @@ function renderForm(s) {
       <label class="field"><span class="lab">IN A ROW</span><input id="gTarget" type="number" inputmode="numeric" min="1" max="10000" value="${f.gtarget}"></label>`;
     if (f.gtype !== 'streak') how += `<label class="field"><span class="lab">DEADLINE (OPTIONAL)</span><input id="gDeadline" type="date" value="${esc(f.deadline)}"></label>`;
   }
+  if (f.kind === 'goal' && ui.build === 'choose') how += `<p class="lab">THE BUILDING AT THE END</p><div class="kinds"><button type="button" class="kind${f.build ? '' : ' on'}" data-f="build" data-v="" aria-pressed="${!f.build}"><span class="qm" aria-hidden="true">?</span><span>Surprise Me</span></button>${KINDS.map(([k, l], i) => `<button type="button" class="kind${f.build === k ? ' on' : ''}" data-f="build" data-v="${k}" aria-pressed="${f.build === k}">${icon(i, cat(f.cat).color)}<span>${tc(l.toLowerCase())}</span></button>`).join('')}</div>`;
   const xpLine = f.kind === 'goal' ? `+${GOAL_XP} XP when you reach it${f.gtype === 'steps' ? `, plus +${XP_CHECK} for each step` : ''}.` : f.kind === 'habit'
     ? `+${XP_CHECK} XP each time${f.period !== 'day' && f.mode !== 'once' ? `, plus a +${XP_BONUS} bonus for every full ${f.period}` : ''}.`
     : `+${XP_CHECK} XP when it's done.`;
@@ -1048,6 +1071,7 @@ function formClick(btn) {
   else if (k === 'gtype') { f.gtype = v; if (v === 'streak') f.links = f.links.slice(0, 1); }
   else if (k === 'link') f.links = f.links.includes(v) ? f.links.filter(x => x !== v) : [...f.links, v];
   else if (k === 'one') f.links = f.links[0] === v ? [] : [v];
+  else if (k === 'build') f.build = v;
   else if (k === 'addstep') { if (f.stepName.trim()) { f.steps.push({ id: uid(), name: f.stepName.trim(), due: f.stepDue || null, done: false }); f.stepName = ''; f.stepDue = ''; } }
   else if (k === 'rmstep') f.steps.splice(Number(v), 1);
   const y = $('sheet').scrollTop;
@@ -1097,14 +1121,14 @@ function linkGoals(hid, ids) {
 }
 function saveGoal(s, f, catId) {
   const fields = { name: f.name.trim(), cat: catId, type: f.gtype, target: f.gtarget, unit: f.unit.trim(), deadline: f.gtype === 'streak' ? null : (f.deadline || null),
-    links: f.links.slice(), steps: f.steps.map(x => ({ ...x })), at: nowIso() };
+    links: f.links.slice(), steps: f.steps.map(x => ({ ...x })), build: f.build || null, at: nowIso() };
   db.goals = db.goals || [];
   let g;
   if (s.id) { g = db.goals.find(x => x.id === s.id); Object.assign(g, fields); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; }
   else { g = { id: uid(), ...fields, manual: {}, start: today(), doneAt: null }; db.goals.push(g); }
   const newly = checkGoals();
   save(); closeSheet(); render();
-  toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : s.id ? 'Saved.' : 'Goal added.');
+  toast(newly.length ? reachedMsg(newly) : s.id ? 'Saved.' : 'Goal added.');
 }
 function renderGoal(s) {
   const g = liveGoals().find(x => x.id === s.id);
@@ -1167,7 +1191,7 @@ function toggleDay(id, day) {
   if (u < cap && day < (h.start || day)) { h.start = day; h.at = nowIso(); }  // filling in days before the habit was added
   const newly = checkGoals();
   save(); render();
-  if (newly.length) toast(`Goal reached: ${newly.map(g => g.name).join(', ')} · +${GOAL_XP} XP`);
+  if (newly.length) toast(reachedMsg(newly));
 }
 
 // ---- events ----
@@ -1186,7 +1210,7 @@ document.addEventListener('click', e => {
     const y = $('sheet').scrollTop; catSheet(sheetState); $('sheet').scrollTop = y; return;
   }
   if (b.dataset.f && sheetState && sheetState.type === 'settings') {
-    if (b.dataset.f === 'latin') ui.latin = b.dataset.v === '1'; else { ui.motion = b.dataset.v; World.still(isStill()); }
+    if (b.dataset.f === 'latin') ui.latin = b.dataset.v === '1'; else if (b.dataset.f === 'build') ui.build = b.dataset.v; else { ui.motion = b.dataset.v; World.still(isStill()); }
     saveUi(); render(); settingsSheet(); return;
   }
   if (b.dataset.a === 'go') { go(b.dataset.v, b.dataset.k, b.dataset.s); return; }
@@ -1209,6 +1233,9 @@ document.addEventListener('click', e => {
   else if (a === 'seeland') { closeSheet(); goHome(); }
   else if (a === 'new') openSheet({ type: 'form', f: blankForm() });
   else if (a === 'close') closeSheet();
+  else if (a === 'note') openSheet({ type: 'note', id, k: b.dataset.k });
+  else if (a === 'rmnote') saveNote('');
+  else if (a === 'chron') { chronAll = !chronAll; const y = $('view').scrollTop; render(); $('view').scrollTop = y; }
   else if (a === 'edit') {
     const h = db.habits.find(x => x.id === id);
     openSheet({ type: 'form', id, f: { ...blankForm(h.kind), name: h.name, cat: h.cat, period: h.period || 'day', mode: h.mode || 'once', target: h.target || 3, days: (h.days || []).slice(), goals: goalsFor(h).map(g => g.id) } });
@@ -1229,18 +1256,18 @@ document.addEventListener('click', e => {
     g.manual[k] = (g.manual[k] | 0) + 1; g.at = nowIso();
     const newly = checkGoals(); save(); render();
     const p = goalProgress(g);
-    toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : `+1 toward ${g.name} · ${p.cur} of ${p.tgt}`, () => { g.manual[k] = Math.max(0, (g.manual[k] | 0) - 1); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; g.at = nowIso(); save(); render(); });
+    toast(newly.length ? reachedMsg(newly) : `+1 toward ${g.name} · ${p.cur} of ${p.tgt}`, () => { g.manual[k] = Math.max(0, (g.manual[k] | 0) - 1); if (goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null; g.at = nowIso(); save(); render(); });
   }
   else if (a === 'gstep') {
     const g = liveGoals().find(x => x.id === b.dataset.g), st = g && (g.steps || []).find(x => x.id === b.dataset.s); if (!st) return;
     st.done = !st.done; st.doneDay = st.done ? today() : null; g.at = nowIso();
     if (!st.done && goalProgress(g).cur < goalProgress(g).tgt) g.doneAt = null;
     const newly = checkGoals(); save(); render();
-    toast(newly.length ? `Goal reached: ${g.name} · +${GOAL_XP} XP` : st.done ? `+${XP_CHECK} XP · step done` : 'Step reopened.');
+    toast(newly.length ? reachedMsg(newly) : st.done ? `+${XP_CHECK} XP · step done` : 'Step reopened.');
   }
   else if (a === 'gedit') {
     const g = liveGoals().find(x => x.id === id);
-    openSheet({ type: 'form', id, f: { ...blankForm('goal'), name: g.name, cat: g.cat, gtype: g.type, gtarget: g.target || 20, unit: g.unit || '', deadline: g.deadline || '', links: (g.links || []).slice(), steps: (g.steps || []).map(x => ({ ...x })) } });
+    openSheet({ type: 'form', id, f: { ...blankForm('goal'), name: g.name, cat: g.cat, gtype: g.type, gtarget: g.target || 20, unit: g.unit || '', deadline: g.deadline || '', links: (g.links || []).slice(), steps: (g.steps || []).map(x => ({ ...x })), build: g.build || '' } });
   }
   else if (a === 'gdelete') {
     const g = liveGoals().find(x => x.id === id); if (!g) return;
@@ -1258,6 +1285,7 @@ document.addEventListener('submit', e => {
   const f = e.target.id;
   if (f === 'habitForm') { e.preventDefault(); submitForm(); }
   else if (f === 'catForm') { e.preventDefault(); saveCat(); }
+  else if (f === 'noteForm') { e.preventDefault(); saveNote($('noteText').value); }
   else if (f === 'authForm') {
     e.preventDefault();
     const k = (e.submitter && e.submitter.dataset.k) || 'in';

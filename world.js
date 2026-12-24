@@ -8,7 +8,33 @@ uniform sampler2D uN, uV; uniform vec2 uS; uniform float uK, uHz;
 float ns(vec2 x){ vec2 i=floor(x), f=x-i; f=f*f*(3.-2.*f); vec4 v=texture2D(uV,(mod(i,256.)+.5)/256.); return mix(mix(v.r,v.g,f.x),mix(v.b,v.a,f.x),f.y); }   // blended here, not by the chip: phones round that too coarsely
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*ns(p); p=mat2(1.6,1.2,-1.2,1.6)*p+7.3; a*=.5; } return s; }
 `;
-const HUB_LAND = HUB_COMMON + `
+// the buildings, stones and lights, shared with the journeys (trail.js)
+const HUB_KIT = `
+mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
+float bx(vec3 p, vec3 b){ vec3 q=abs(p)-b; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.); }
+vec2 mn(vec2 a, vec2 b){ return a.x<b.x?a:b; }
+float cy(vec3 p,float R,float hh){ vec2 d=vec2(length(p.xz)-R,abs(p.y)-hh); return length(max(d,0.))+min(max(d.x,d.y),0.); }
+float to(vec3 p,float R,float t){ return length(vec2(length(p.xy)-R,p.z))-t; }
+/* the kit of minor buildings, each in a unit box. 14 to 16 are lights in the colour of the category they serve */
+vec2 minor(vec3 q, float k, bool on){
+  float d=1e5; vec2 l=vec2(1e5,1.); float A=on?14.:1., B=on?15.:1., C=on?16.:1.;
+  if(k<.5){ /* observatory */ vec3 o=q-vec3(0.,.34,0.); d=max(length(o)-.37,-o.y); d=max(d,-bx(o-vec3(-.03,.27,-.22),vec3(.055,.24,.34))); d=min(d,cy(q-vec3(0.,.16,0.),.35,.18)); d=min(d,cy(q-vec3(0.,.33,0.),.41,.022)); d=min(d,cy(q-vec3(0.,.02,0.),.47,.04)); l=vec2(max(length(o)-.29,-o.y),A); }
+  else if(k<1.5){ /* ziggurat */ for(int i=0;i<4;i++){ float f=float(i); d=min(d,bx(q-vec3(0.,.09+.19*f,0.),vec3(.52-.125*f,.10,.52-.125*f))); } d=min(d,bx(vec3(q.x,q.y-.30,q.z+.36-q.y*.62),vec3(.075,.32,.06))); l=vec2(min(bx(q-vec3(0.,.375,0.),vec3(.283,.016,.283)),bx(q-vec3(0.,.79,0.),vec3(.10,.035,.10))),B); }
+  else if(k<2.5){ /* stone circle */ float a=atan(q.z,q.x), n=6.2832/8.; float c=floor(a/n+.5); a-=c*n; float R=length(q.xz); vec3 o=vec3(R*cos(a)-.50,q.y-.30-.05*sin(c*2.4),R*sin(a)); d=bx(o,vec3(.05,.32,.085))-.015; vec3 o2=vec3(o.x,q.y-.66,R*sin(a)); if(abs(c)<2.5&&abs(c)>.5) d=min(d,bx(o2,vec3(.06,.035,.18))-.01); d=min(d,cy(q-vec3(0.,.02,0.),.16,.05)); l=vec2(length(q-vec3(0.,.24,0.))-.085,C); }
+  else if(k<3.5){ /* library: serves two categories, so it carries both lights */ d=min(bx(q-vec3(0.,.03,0.),vec3(.62,.045,.40)),bx(q-vec3(0.,.09,0.),vec3(.56,.035,.35))); d=min(d,bx(q-vec3(0.,.62,0.),vec3(.56,.055,.35))); float w=.52*(1.-clamp((q.y-.67)/.17,0.,1.)); d=min(d,bx(q-vec3(0.,.74,0.),vec3(max(w,.02),.075,.31))*.7); float fx=q.x-clamp(floor(q.x/.16+.5),-3.,3.)*.16; d=min(d,cy(vec3(fx,q.y-.35,abs(q.z)-.28),.040,.24)); d=min(d,bx(q-vec3(0.,.35,0.),vec3(.36,.25,.13))); l=vec2(min(bx(q-vec3(0.,.545,0.),vec3(.50,.014,.22)),bx(q-vec3(0.,.668,0.),vec3(.572,.014,.362))),A); }
+  else if(k<4.5){ /* gate */ vec3 o=vec3(abs(q.x)-.30,q.y-.40,q.z); float w=mix(.13,.085,clamp(q.y/.8,0.,1.)); d=bx(o,vec3(w,.42,w*1.1))*.9; d=min(d,bx(vec3(q.x,q.y-.86-.10*q.x*q.x,q.z),vec3(.56,.05,.13))*.9); d=min(d,bx(q-vec3(0.,.68,0.),vec3(.40,.032,.07))); l=vec2(bx(q-vec3(0.,.79,0.),vec3(.40,.014,.10)),B); }
+  else if(k<5.5){ /* tiered shrine */ for(int i=0;i<4;i++){ float f=float(i), y=.20+.215*f, w=.42-.085*f; vec3 o=q-vec3(0.,y,0.); o.y-=.10*max(abs(o.x),abs(o.z))*max(abs(o.x),abs(o.z))/w; d=min(d,bx(o,vec3(w,.022,w))*.85); d=min(d,bx(q-vec3(0.,y-.10,0.),vec3(w*.58,.10,w*.58))); } l=vec2(min(length(q-vec3(0.,.97,0.))-.045,bx(q-vec3(0.,.33,0.),vec3(.202,.045,.07))),C); }
+  else if(k<6.5){ /* armillary */ d=min(bx(q-vec3(0.,.05,0.),vec3(.24,.07,.24)),cy(q-vec3(0.,.17,0.),.05,.10)); vec3 o=q-vec3(0.,.62,0.); d=min(d,to(o,.37,.032)); vec3 u=o; u.xz=rot(1.25)*u.xz; d=min(d,to(u,.33,.026)); u=o; u.yz=rot(1.15)*u.yz; d=min(d,to(u,.345,.026)); l=vec2(length(o)-.105,A); }
+  else if(k<7.5){ /* aqueduct */ d=bx(q-vec3(0.,.40,0.),vec3(.74,.40,.095)); float fx=mod(q.x+.245,.49)-.245; float ar=min(bx(vec3(fx,q.y-.22,q.z),vec3(.165,.26,.3)),length(vec2(fx,q.y-.46))-.165); d=max(d,-ar); d=min(d,bx(q-vec3(0.,.83,0.),vec3(.77,.04,.13))); l=vec2(bx(q-vec3(0.,.885,0.),vec3(.74,.018,.06)),B); }
+  else { /* lantern shrine */ d=cy(vec3(abs(q.x)-.25,q.y-.38,abs(q.z)-.25),.038,.36); d=min(d,bx(q-vec3(0.,.03,0.),vec3(.38,.05,.38))); d=min(d,bx(q-vec3(0.,.76,0.),vec3(.40,.03,.40))); float w=.30*(1.-clamp((q.y-.78)/.24,0.,1.)); d=min(d,bx(q-vec3(0.,.88,0.),vec3(w+.01,.11,w+.01))*.6); l=vec2(length(q-vec3(0.,.42,0.))-.12,C); }
+  return mn(vec2(d,1.),l);
+}
+/* the lights and stones a building can be given; 0 is the one it starts with */
+vec3 lamp(float k){ return k<1.5?vec3(2.6,1.15,.42):k<2.5?vec3(2.6,2.,1.15):k<3.5?vec3(.62,1.7,1.95):k<4.5?vec3(2.5,.62,.95):k<5.5?vec3(1.35,.75,2.6):k<6.5?vec3(.5,2.1,1.):vec3(2.1,2.15,2.3); }
+vec3 own(float r){ return r<.5?vec3(.62,1.7,1.95):r<1.5?vec3(2.6,1.15,.42):vec3(2.6,2.,1.15); }
+vec3 stone(float k, float l){ return k<.5?mix(vec3(.50,.27,.165),vec3(.86,.70,.54),l):k<1.5?mix(vec3(.72,.58,.44),vec3(1.02,.95,.84),l):k<2.5?mix(vec3(.13,.10,.10),vec3(.22,.22,.25),l):k<3.5?mix(vec3(.56,.17,.08),vec3(.82,.36,.22),l):mix(vec3(.15,.27,.20),vec3(.32,.56,.44),l); }
+`;
+const HUB_LAND = HUB_COMMON + HUB_KIT + `
 uniform vec4 uRing, uPil, uSpi, uMan;
 uniform vec3 uL, uRise, uLit; uniform vec4 uLake; uniform float uLife;
 float gMan=0.;
@@ -21,7 +47,6 @@ float localLife(vec2 p){ float a=p.x/max(p.y,20.)*1.15*uS.y/uS.x+(ns(p*.05+17.)-
 #define WL mix(-6.,.45,smoothstep(.12,.42,uLife))
 const float F=1.15;
 const float CAM=9.;
-mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
 float flatAt(vec2 p, vec4 m, float r){ return smoothstep(r*.5, r*1.6, length((p-m.xy)*vec2(1.,.8))); }
 float land(vec2 p){
   vec2 q=p+vec2(ns(p*.017)*26., ns(p*.013+40.)*34.);
@@ -48,24 +73,6 @@ float land(vec2 p){
   float w=d<0.? mix(1.-smoothstep(0.,1.,-d/34.),max(0.,1.+d/34.),.55) : mix(1.-smoothstep(0.,1.,d/15.),max(0.,1.-d/15.),.7);
   float dx=(p.x-uMan.x)/uRing.w; float crest=uMan.w*(1.+.10*sin(dx*2.+.6)-mix(.42*(1.-smoothstep(1.5,2.6,dx)),1.05,gs)*smoothstep(.25,1.1,dx)+.30*smoothstep(-.5,-1.5,dx));
   return h+w*crest;
-}
-float bx(vec3 p, vec3 b){ vec3 q=abs(p)-b; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.); }
-vec2 mn(vec2 a, vec2 b){ return a.x<b.x?a:b; }
-float cy(vec3 p,float R,float hh){ vec2 d=vec2(length(p.xz)-R,abs(p.y)-hh); return length(max(d,0.))+min(max(d.x,d.y),0.); }
-float to(vec3 p,float R,float t){ return length(vec2(length(p.xy)-R,p.z))-t; }
-/* the kit of minor buildings, each in a unit box. 14 to 16 are lights in the colour of the category they serve */
-vec2 minor(vec3 q, float k, bool on){
-  float d=1e5; vec2 l=vec2(1e5,1.); float A=on?14.:1., B=on?15.:1., C=on?16.:1.;
-  if(k<.5){ /* observatory */ vec3 o=q-vec3(0.,.34,0.); d=max(length(o)-.37,-o.y); d=max(d,-bx(o-vec3(-.03,.27,-.22),vec3(.055,.24,.34))); d=min(d,cy(q-vec3(0.,.16,0.),.35,.18)); d=min(d,cy(q-vec3(0.,.33,0.),.41,.022)); d=min(d,cy(q-vec3(0.,.02,0.),.47,.04)); l=vec2(max(length(o)-.29,-o.y),A); }
-  else if(k<1.5){ /* ziggurat */ for(int i=0;i<4;i++){ float f=float(i); d=min(d,bx(q-vec3(0.,.09+.19*f,0.),vec3(.52-.125*f,.10,.52-.125*f))); } d=min(d,bx(vec3(q.x,q.y-.30,q.z+.36-q.y*.62),vec3(.075,.32,.06))); l=vec2(min(bx(q-vec3(0.,.375,0.),vec3(.283,.016,.283)),bx(q-vec3(0.,.79,0.),vec3(.10,.035,.10))),B); }
-  else if(k<2.5){ /* stone circle */ float a=atan(q.z,q.x), n=6.2832/8.; float c=floor(a/n+.5); a-=c*n; float R=length(q.xz); vec3 o=vec3(R*cos(a)-.50,q.y-.30-.05*sin(c*2.4),R*sin(a)); d=bx(o,vec3(.05,.32,.085))-.015; vec3 o2=vec3(o.x,q.y-.66,R*sin(a)); if(abs(c)<2.5&&abs(c)>.5) d=min(d,bx(o2,vec3(.06,.035,.18))-.01); d=min(d,cy(q-vec3(0.,.02,0.),.16,.05)); l=vec2(length(q-vec3(0.,.24,0.))-.085,C); }
-  else if(k<3.5){ /* library: serves two categories, so it carries both lights */ d=min(bx(q-vec3(0.,.03,0.),vec3(.62,.045,.40)),bx(q-vec3(0.,.09,0.),vec3(.56,.035,.35))); d=min(d,bx(q-vec3(0.,.62,0.),vec3(.56,.055,.35))); float w=.52*(1.-clamp((q.y-.67)/.17,0.,1.)); d=min(d,bx(q-vec3(0.,.74,0.),vec3(max(w,.02),.075,.31))*.7); float fx=q.x-clamp(floor(q.x/.16+.5),-3.,3.)*.16; d=min(d,cy(vec3(fx,q.y-.35,abs(q.z)-.28),.040,.24)); d=min(d,bx(q-vec3(0.,.35,0.),vec3(.36,.25,.13))); l=vec2(min(bx(q-vec3(0.,.545,0.),vec3(.50,.014,.22)),bx(q-vec3(0.,.668,0.),vec3(.572,.014,.362))),A); }
-  else if(k<4.5){ /* gate */ vec3 o=vec3(abs(q.x)-.30,q.y-.40,q.z); float w=mix(.13,.085,clamp(q.y/.8,0.,1.)); d=bx(o,vec3(w,.42,w*1.1))*.9; d=min(d,bx(vec3(q.x,q.y-.86-.10*q.x*q.x,q.z),vec3(.56,.05,.13))*.9); d=min(d,bx(q-vec3(0.,.68,0.),vec3(.40,.032,.07))); l=vec2(bx(q-vec3(0.,.79,0.),vec3(.40,.014,.10)),B); }
-  else if(k<5.5){ /* tiered shrine */ for(int i=0;i<4;i++){ float f=float(i), y=.20+.215*f, w=.42-.085*f; vec3 o=q-vec3(0.,y,0.); o.y-=.10*max(abs(o.x),abs(o.z))*max(abs(o.x),abs(o.z))/w; d=min(d,bx(o,vec3(w,.022,w))*.85); d=min(d,bx(q-vec3(0.,y-.10,0.),vec3(w*.58,.10,w*.58))); } l=vec2(min(length(q-vec3(0.,.97,0.))-.045,bx(q-vec3(0.,.33,0.),vec3(.202,.045,.07))),C); }
-  else if(k<6.5){ /* armillary */ d=min(bx(q-vec3(0.,.05,0.),vec3(.24,.07,.24)),cy(q-vec3(0.,.17,0.),.05,.10)); vec3 o=q-vec3(0.,.62,0.); d=min(d,to(o,.37,.032)); vec3 u=o; u.xz=rot(1.25)*u.xz; d=min(d,to(u,.33,.026)); u=o; u.yz=rot(1.15)*u.yz; d=min(d,to(u,.345,.026)); l=vec2(length(o)-.105,A); }
-  else if(k<7.5){ /* aqueduct */ d=bx(q-vec3(0.,.40,0.),vec3(.74,.40,.095)); float fx=mod(q.x+.245,.49)-.245; float ar=min(bx(vec3(fx,q.y-.22,q.z),vec3(.165,.26,.3)),length(vec2(fx,q.y-.46))-.165); d=max(d,-ar); d=min(d,bx(q-vec3(0.,.83,0.),vec3(.77,.04,.13))); l=vec2(bx(q-vec3(0.,.885,0.),vec3(.74,.018,.06)),B); }
-  else { /* lantern shrine */ d=cy(vec3(abs(q.x)-.25,q.y-.38,abs(q.z)-.25),.038,.36); d=min(d,bx(q-vec3(0.,.03,0.),vec3(.38,.05,.38))); d=min(d,bx(q-vec3(0.,.76,0.),vec3(.40,.03,.40))); float w=.30*(1.-clamp((q.y-.78)/.24,0.,1.)); d=min(d,bx(q-vec3(0.,.88,0.),vec3(w+.01,.11,w+.01))*.6); l=vec2(length(q-vec3(0.,.42,0.))-.12,C); }
-  return mn(vec2(d,1.),l);
 }
 vec2 objs(vec3 p){
   vec2 r=vec2(1e5,0.);
@@ -157,10 +164,6 @@ float shadow(vec3 o, vec3 d){
 float trace(vec3 ro, vec3 rd, float t, float tm, out float id){
   id=0.; for(int i=0;i<320;i++){ vec3 q=ro+rd*t; vec2 h=map(q); if(h.x<.00035*t+.002){ id=h.y; break; } t+=h.x; if(t>tm||(q.y>140.&&rd.y>0.)){ id=-1.; break; } }
   return t; }
-/* the lights and stones a building can be given; 0 is the one it starts with */
-vec3 lamp(float k){ return k<1.5?vec3(2.6,1.15,.42):k<2.5?vec3(2.6,2.,1.15):k<3.5?vec3(.62,1.7,1.95):k<4.5?vec3(2.5,.62,.95):k<5.5?vec3(1.35,.75,2.6):k<6.5?vec3(.5,2.1,1.):vec3(2.1,2.15,2.3); }
-vec3 own(float r){ return r<.5?vec3(.62,1.7,1.95):r<1.5?vec3(2.6,1.15,.42):vec3(2.6,2.,1.15); }
-vec3 stone(float k, float l){ return k<.5?mix(vec3(.50,.27,.165),vec3(.86,.70,.54),l):k<1.5?mix(vec3(.72,.58,.44),vec3(1.02,.95,.84),l):k<2.5?mix(vec3(.13,.10,.10),vec3(.22,.22,.25),l):k<3.5?mix(vec3(.56,.17,.08),vec3(.82,.36,.22),l):mix(vec3(.15,.27,.20),vec3(.32,.56,.44),l); }
 vec3 lit(vec3 q, vec3 rd, float id, float t){
   float sk=id<1.5?uMonS.x:id<2.5?uMonS.y:uMonS.z;
   if(id>4999.){ float n=floor((id-5000.)*.5+.01), sd=id-5000.-2.*n; vec4 b=vec4(0.); for(int i=0;i<NSUB;i++) if(abs(float(i)-n)<.5) b=uSubR[i]; return b.w>.5?lamp(b.w):own(sd<.5?b.x:b.y); }
@@ -466,11 +469,21 @@ function startHub(canvas, cfg){
     gls=[[p1[0],p1[1],M.ring.px*.42,.20*l[0],M.ring.z],[p2[0],p2[1],M.pillar.px*.16,.26*l[1],M.pillar.z],[p3[0],p3[1],M.spire.px*.085,.75*l[2],M.spire.z]]; };
   /* city: every goal gets a plot, with no upper limit. The skyline is painted once into a texture, so its size costs nothing per frame. */
   const CW=2048, CH=256, mkc=()=>{ const c=document.createElement('canvas'); c.width=CW; c.height=CH; return c; };
-  const base=mkc(), live=mkc(), bx=base.getContext('2d'), lx=live.getContext('2d'); const plots=[]; let q0=771; const rr=()=>{ q0=(q0*16807)%2147483647; return q0/2147483647; };
-  const plot=(i)=>{ const cs=cfg.city; while(plots.length<=i){ const k=plots.length, c=cs.at[k%cs.at.length], sp=cs.spread*(.24+.15*Math.sqrt(k)); let x=c+(rr()*2-1)*sp; x=((x+10)%(W+20)+W+20)%(W+20)-10; const near=1-Math.min(1,Math.abs(x-c)/(cs.spread*1.1)); const h=cs.s*(26+rr()*42+near*52)*(1+.10*Math.log2(1+k/14)); plots.push({ x, w:cs.s*(4.5+rr()*5.5), h:Math.min(h,H*.20), k:Math.floor(rr()*5), f:.72+rr()*.28, sd:Math.floor(rr()*1e6) }); } return plots[i]; };
-  const paint=(c,b,g,win)=>{ const X=CW/W, Y=CH/(H*.24+3), gy=CH-1, h=b.h*g*Y, w=b.w*X, x0=b.x*X; if(h<1) return; const R=Math.round(255*b.f); const gr=c.createLinearGradient(x0-w,0,x0+w,0); gr.addColorStop(0,'rgb('+R+',235,0)'); gr.addColorStop(.45,'rgb('+R+',90,0)'); gr.addColorStop(1,'rgb('+R+',20,0)'); c.fillStyle=gr;
+  const base=mkc(), live=mkc(), bx=base.getContext('2d'), lx=live.getContext('2d'); const plots=[]; let builds=cfg.state.builds||[], q0=771; const rr=()=>{ q0=(q0*16807)%2147483647; return q0/2147483647; };
+  const plot=(i)=>{ const cs=cfg.city; while(plots.length<=i){ const k=plots.length, c=cs.at[k%cs.at.length], sp=cs.spread*(.24+.15*Math.sqrt(k)); let x=c+(rr()*2-1)*sp; x=((x+10)%(W+20)+W+20)%(W+20)-10; const near=1-Math.min(1,Math.abs(x-c)/(cs.spread*1.1)); const h=cs.s*(26+rr()*42+near*52)*(1+.10*Math.log2(1+k/14)); plots.push({ i:k, x, w:cs.s*(4.5+rr()*5.5), h:Math.min(h,H*.20), k:Math.floor(rr()*5), f:.72+rr()*.28, sd:Math.floor(rr()*1e6) }); } return plots[i]; };
+  const paint=(c,b,g,win)=>{ const kd=builds[b.i]||0, X=CW/W, Y=CH/(H*.24+3), gy=CH-1, h=b.h*[.78,.85,.5,.62,.8,1,.9,.6,.72][kd]*g*Y, w=b.w*[1,1.15,1.6,1.9,1.35,1.1,1.2,2.2,1.15][kd]*X, x0=b.x*X; if(h<1) return; const R=Math.round(255*b.f); const gr=c.createLinearGradient(x0-w,0,x0+w,0); gr.addColorStop(0,'rgb('+R+',235,0)'); gr.addColorStop(.45,'rgb('+R+',90,0)'); gr.addColorStop(1,'rgb('+R+',20,0)'); c.fillStyle=gr;
     const box=(a,z,k)=>c.fillRect(x0-w*k,gy-h*z,w*2*k,h*(z-a)+1);
-    if(b.k===0){ box(0,.72,1); box(.72,1,.62); } else if(b.k===1){ c.beginPath(); c.moveTo(x0-w,gy+1); c.lineTo(x0-w*.45,gy-h); c.lineTo(x0+w*.45,gy-h); c.lineTo(x0+w,gy+1); c.fill(); } else if(b.k===2){ box(0,.82,1); c.beginPath(); c.ellipse(x0,gy-h*.82,w,h*.18,0,Math.PI,0); c.fill(); } else if(b.k===3){ box(0,.60,1); box(.60,.86,.55); box(.86,1,.10); } else { box(0,.5,1); box(.5,.8,.75); box(.8,1,.42); }
+    /* the outline of each building, in the same order as KINDS in app.js */
+    const poly=(...p)=>{ c.beginPath(); p.forEach(([u,v],i)=>c[i?'lineTo':'moveTo'](x0+u*w,gy+1-v*h)); c.fill(); }, col=(u,z,k)=>c.fillRect(x0+(u-k)*w,gy-h*z,w*2*k,h*z+1);
+    if(kd===0){ box(0,.5,1); c.beginPath(); c.ellipse(x0,gy-h*.5,w*.9,h*.5,0,Math.PI,0); c.fill(); }
+    else if(kd===1){ box(0,.28,1); box(.28,.54,.76); box(.54,.78,.52); box(.78,1,.26); }
+    else if(kd===2){ for(const u of [-.85,-.42,.42,.85]) col(u,.9,.13); box(.82,1,.55); }
+    else if(kd===3){ box(0,.1,1); for(const u of [-.8,-.4,0,.4,.8]) col(u,.68,.1); poly([-1,.66],[0,1],[1,.66]); box(0,.6,.55); }
+    else if(kd===4){ col(-.6,.85,.24); col(.6,.85,.24); box(.82,1,1); box(.62,.7,.7); }
+    else if(kd===5){ box(0,.9,.36); for(let i=0;i<4;i++){ const y=.2+.21*i, k=1-.2*i; poly([-k,y],[-k*.5,y+.09],[k*.5,y+.09],[k,y]); } box(.9,1,.06); }
+    else if(kd===6){ box(0,.12,.6); box(0,.3,.1); c.strokeStyle=gr; c.lineWidth=Math.max(1.6,w*.16); c.beginPath(); c.ellipse(x0,gy-h*.64,w*.82,h*.34,0,0,7); c.ellipse(x0,gy-h*.64,w*.3,h*.34,0,0,7); c.stroke(); }
+    else if(kd===7){ box(.62,1,1); for(const u of [-.88,-.3,.3,.88]) col(u,.7,.12); }
+    else { box(0,.06,1); col(-.7,.7,.1); col(.7,.7,.1); poly([-1,.68],[0,1],[1,.68]); box(.2,.42,.22); }
     if(win){ let s=b.sd; const n=()=>{ s=(s*16807+11)%2147483647; return s/2147483647; }; for(let yy=gy-h*.92;yy<gy-6;yy+=5.4) for(let xx=x0-w+3;xx<x0+w-3;xx+=4.2) if(n()>.80&&Math.abs(xx-x0)<w*(yy<gy-h*.5?.42:.8)){ c.fillStyle='rgb('+R+',120,255)'; c.fillRect(xx,yy,2,2.6); } } };
   const wipe=(c)=>{ c.fillStyle='#000'; c.fillRect(0,0,CW,CH); }; wipe(bx);
   const ct=tex(5,CW,CH,null,false); let goals=0, settled=0, grow=[], spark=0, sparkAt=0, dirty=true;
@@ -519,7 +532,7 @@ function startHub(canvas, cfg){
   want=derive(cfg.state); setGoals(cfg.state.goals,true); haze=hazeTo=cfg.state.haze||0; if(cfg.state.values) cfg.values=cfg.state.values;
   raf=requestAnimationFrame(tick);
   let key='';
-  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs,s.mons]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } if(s.goals!==goals) setGoals(s.goals,!shown); hazeTo=s.haze||0; if(s.values) cfg.values=s.values; },
+  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs,s.mons]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } { const b=s.builds||[], swap=builds.slice(0,goals).some((k,i)=>i<b.length&&b[i]!==k); builds=b; if(s.goals!==goals||swap) setGoals(s.goals,!shown||swap); } hazeTo=s.haze||0; if(s.values) cfg.values=s.values; },
     focus:(i)=>{ st.to=i; }, hit:(i)=>{ st.pulse[i]=1; act=performance.now()+1200; }, hold:(ms)=>{ hold=performance.now()+ms; }, anchor:(i)=>gls[i]?[gls[i][0],gls[i][1]+st.v*cfg.tilt]:[W/2,H],
     busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ if(on) hovAt=performance.now(); st.th[i]=on?1:0; act=performance.now()+1500; } }, pause:()=>{ dead=true; cancelAnimationFrame(raf); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
 }

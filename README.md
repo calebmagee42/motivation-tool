@@ -4,7 +4,8 @@ A habit former that lives in a 3D sky. Install it on your phone's home screen or
 
 - The **sun** (Carpe) holds today, the week and the month. The **moon** (Crea) is where habits, goals and subcategories are made. The **star** (Cresce) shows progress and journeys.
 - Habits belong to Mind, Body or Spirit (Mens, Corpus, Spiritus), or to your own subcategories under them. XP raises that category's monument out of the sand and brings its third of the desert back to life.
-- Each finished goal adds a building to the city on the horizon. Each habit is a star.
+- Each goal is an expedition: a robed figure walks the road to a building, which joins the city on the horizon when the goal is reached. The building is a surprise unless Settings says you choose. Each habit is a star.
+- The Long Walk is the chronicle of everything you've done, on the road to Aurora Nova (the reset, not built yet).
 - Miss two days in a row and haze rolls in. Check-ins clear it, and the XP you earn meanwhile lands when it lifts.
 - Only today and yesterday can be changed.
 - Settings (top right): Latin or English titles, motion, and your account.
@@ -12,6 +13,7 @@ A habit former that lives in a 3D sky. Install it on your phone's home screen or
 ## Files
 - `index.html`, `style.css`, `app.js`: the app
 - `world.js`: the 3D sky and land (WebGL), the constellations and the sparks
+- `trail.js`: the Journeys scenes (WebGL), drawn with the same buildings as `world.js`
 - `sky-phone.jpg`, `sky-desk.jpg`: still pictures shown while the sky loads, or if 3D is unavailable
 - `sync.js`: sign-in and syncing through Supabase
 - `supabase.js`: the Supabase library
