@@ -744,7 +744,7 @@ function viewProgress(t) {
 
 // ---- sections ----
 const SECTIONS = {
-  today: { subs: [['day', 'The day'], ['week', 'The week'], ['month', 'The month']], key: 'scale' },
+  today: { subs: [['day', 'The Day'], ['week', 'The Week'], ['month', 'The Month']], key: 'scale' },
   plan: { subs: [['habits', 'Habits'], ['goals', 'Goals'], ['cats', 'Categories']], key: 'plan' },
   progress: { subs: [['skyline', 'Skyline'], ['journey', 'Journeys']], key: 'prog' },
 };
