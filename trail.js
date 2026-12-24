@@ -117,7 +117,7 @@ window.Trail = (() => {
 
   function glow(x,X,Y,r,c,a){ const g=x.createRadialGradient(X,Y,0,X,Y,r); g.addColorStop(0,`rgba(${c},${a})`); g.addColorStop(.35,`rgba(${c},${a*.35})`); g.addColorStop(1,`rgba(${c},0)`); x.fillStyle=g; x.fillRect(X-r,Y-r,r*2,r*2); }
   const rgb=(v)=>v.map((n)=>Math.round(clamp(n/2.6)*175+80)).join(',');
-  // the robed figure, from behind: hood, cloak, and a hem that the wind pulls to the left
+  // without 3D, a painted robed figure, from behind: hood, cloak, and a hem that the wind pulls to the left
   function figure(x,t,mode){
     const [fx,fy]=scr(info.x,0,AT), s=3.5/AT*F*H, day=info.c.sun, go=mode==='walk', sit=mode==='rest', ph=t*5.2;
     x.save(); x.translate(fx,fy);
@@ -151,8 +151,8 @@ window.Trail = (() => {
       const near=1-(P.D-60)/LEN; for(let i=0;i<9;i++){ const a=t*.35+i*.7, r=dh*(.34+.10*Math.sin(i*2.1)); x.save(); x.translate(dx+Math.sin(a+i)*dh*.10,dy-dh*(.08+i*.105)); x.scale(1+.25*Math.sin(i*1.7),.62); glow(x,0,0,r*(1.25-i*.06)+3,i%3?'214,140,86':'246,190,130',.62-.02*i); x.restore(); }
       x.globalCompositeOperation='lighter'; glow(x,dx,dy-dh*.45,dh*.42+5,rgb(c.glow),(.28+.3*near)*pu); x.globalCompositeOperation='source-over';
     }
-    x.globalAlpha=1; const going=e<1&&walk&&!c.haze, pals=c.pals||[];
-    if(!((c.robe||pals.length)&&Party.draw(x,{ W, H, K, hz:HZ, at:[P.x,0,AT], sun:P.sun, day:c.sun, life:c.life, t, step:t*5.2, walk:going?ss(0,.12,e)*ss(1,.88,e):0, sit:c.haze?1:0, robe:c.robe||0, pals }))) figure(x,t,c.haze?'rest':going?'walk':'stand');
+    x.globalAlpha=1; const going=e<1&&walk&&!c.haze;
+    if(!Robe.draw(x,{ W, H, K, hz:HZ, at:[P.x,0,AT], sun:P.sun, day:c.sun, life:c.life, t, step:t*5.2, walk:going?ss(0,.12,e)*ss(1,.88,e):0, sit:c.haze?1:0, robe:c.robe||0 })) figure(x,t,c.haze?'rest':going?'walk':'stand');
     if(c.haze){ const n=8; for(let i=0;i<n;i++){ const k=((i/n+t*.018*(1+i%3*.4))%1), X=lerp(W*1.35,-W*.35,k), Y=H*(.30+.62*((i*.37)%1)); x.save(); x.translate(X,Y); x.scale(2.6,1); glow(x,0,0,H*.42,'196,112,62',.30+.30*c.haze); x.restore(); } x.fillStyle=`rgba(170,88,46,${.16+.26*c.haze})`; x.fillRect(0,0,W,H); }
     x.fillStyle='rgba(255,226,196,.55)'; for(let i=0;i<12;i++){ const k=(i*.137+t*(.05+i%4*.014)*(c.haze?2.4:1))%1; x.globalAlpha=.55*Math.sin(k*3.14); x.fillRect(W*(1.05-k*1.1),H*(.52+.42*((i*.29)%1))+Math.sin(t+i)*3,1.2+i%2,1.1); } x.globalAlpha=1;
   }
@@ -169,8 +169,8 @@ window.Trail = (() => {
   const ro=window.ResizeObserver?new ResizeObserver(()=>{ if(box&&box.isConnected) size(); }):null;
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); });
   return {
-    // el: the empty box to draw in. c: { key, p, kind, surprise, done, sun, life, haze, glow, seed, camps:[{f, done}], still, robe, pals:[kinds] }
-    show(el,c){ if(!view){ view=document.createElement('canvas'); view.setAttribute('aria-hidden','true'); } cfg=c; if(info.c&&info.c.key===c.key) info.c={ ...info.c, haze:c.haze, still:c.still, robe:c.robe, pals:c.pals };
+    // el: the empty box to draw in. c: { key, p, kind, surprise, done, sun, life, haze, glow, seed, camps:[{f, done}], still, robe }
+    show(el,c){ if(!view){ view=document.createElement('canvas'); view.setAttribute('aria-hidden','true'); } cfg=c; if(info.c&&info.c.key===c.key) info.c={ ...info.c, haze:c.haze, still:c.still, robe:c.robe };
       if(box!==el){ if(ro){ ro.disconnect(); ro.observe(el); } box=el; el.prepend(view); } size(); },
     ready:()=>!!pic&&!job&&fade>=1,
   };

@@ -28,12 +28,8 @@ vec3 lamp(float k){ return k<1.5?vec3(2.6,1.15,.42):k<2.5?vec3(2.6,2.,1.15):k<3.
 vec3 own(float r){ return r<.5?vec3(.62,1.7,1.95):r<1.5?vec3(2.6,1.15,.42):vec3(2.6,2.,1.15); }
 vec3 stone(float k, float l){ return k<.5?mix(vec3(.50,.27,.165),vec3(.86,.70,.54),l):k<1.5?mix(vec3(.72,.58,.44),vec3(1.02,.95,.84),l):k<2.5?mix(vec3(.13,.10,.10),vec3(.22,.22,.25),l):k<3.5?mix(vec3(.56,.17,.08),vec3(.82,.36,.22),l):mix(vec3(.15,.27,.20),vec3(.32,.56,.44),l); }
 `;
-const HUB_LAND = HUB_COMMON + HUB_KIT + PARTY_KIT + `
+const HUB_LAND = HUB_COMMON + HUB_KIT + ROBE_KIT + `
 uniform float uRobe;
-#if NPAL>0
-uniform vec4 uPal[NPAL]; float gPal[NPAL];   /* the companions beside the traveler: where, how big, which kind */
-vec3 pal(vec3 p, int i, vec4 b, float g){ float yaw=.98-.25*mod(float(i),2.); vec3 q=p-vec3(b.x,g,b.y); q.xz=mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*q.xz; return q/b.z; }
-#endif
 
 uniform vec4 uRing, uPil, uSpi, uMan;
 uniform vec3 uL, uRise, uLit, uSand; uniform float uWorld; uniform vec4 uLake; uniform float uLife;
@@ -130,15 +126,9 @@ vec2 objs(vec3 p){
   { float gy=gMan; vec3 q=p-vec3(uMan.x,gy,uMan.y-1.);
     float bd=length(q-vec3(0.,1.,0.))-1.6;
     if(bd>1.) r=mn(r,vec2(bd,7.)); else {
-      float y=clamp((q.y-.1)/1.35,0.,1.);
-      float d=length(vec3(q.x+.12*(1.-y)*(1.-y),q.y-clamp(q.y,.1,1.42),q.z*.9))-mix(.36,.15,y);
-      d=min(d,length(q-vec3(.02,1.68,0.))-.155);
-      r=mn(r,vec2(d*.7,7.));
+      r=mn(r,vec2(robe(q/1.9,1.2,0.,0.).x*1.7,7.));
     } }
-#if NPAL>0
-  for(int i=0;i<NPAL;i++){ vec4 b=uPal[i]; if(b.z<.01) continue; float bd=length(p-vec3(b.x,gPal[i]+b.z*.95,b.y))-b.z*1.75; if(bd>.6){ r=mn(r,vec2(bd,7.)); continue; }
-    r=mn(r,vec2(beast(pal(p,i,b,gPal[i]),b.w,1.+float(i)*1.3,0.,1.2+float(i))*b.z,7.1+.05*float(i))); }
-#endif
+
   return r;
 }
 vec2 trees(vec3 p, float g){
@@ -193,10 +183,7 @@ vec3 lit(vec3 q, vec3 rd, float id, float t){
     float seam=smoothstep(.46,.5,abs(fract(q.y*.17)-.5)); alb*=1.-mix(.16,.35,uLife)*seam; alb*=mix(.74,1.,smoothstep(0.,.3,uLife));
     alb=mix(alb,uSand*vec3(1.,.95,.95),smoothstep(7.,0.,q.y)*.6*(1.-uLife));
     float iv=smoothstep(.0,.16,uLife*1.05-.46-.95*fbm(q.xy*.13+q.z*.12)-.0045*q.y+.12*n.y); alb=mix(alb,vec3(.20,.34,.08)*(.6+.9*ns(q.xy*1.1+q.z)),iv*.92);
-  } else if(id>6.5&&id<7.5){ float hy1=q.y-gMan; alb=cloth(uRobe); if(uRobe>.5&&abs(hy1-.17)<.055) alb=thread(uRobe);
-#if NPAL>0
-    for(int i=0;i<NPAL;i++) if(abs(id-7.1-.05*float(i))<.02) alb=fur(pal(q,i,uPal[i],gPal[i]),uPal[i].w);
-#endif
+  } else if(id>6.5&&id<7.5){ float hy1=q.y-gMan; alb=cloth(uRobe)*(uRobe<.5?.5:1.); if(uRobe>.5&&abs(hy1-.09)<.05) alb=thread(uRobe);
   }
   else if(id>8.5) alb=vec3(.24,.14,.08);
   else if(id>7.5) alb=mix(vec3(.19,.38,.08),vec3(.52,.56,.14),ns(q.xz*.05+q.y*.02))*(.6+.7*ns(q.xy*1.7+q.z));
@@ -218,14 +205,9 @@ vec4 shade(vec2 p){
   if(id<-.5){ if(tw<1500.) return vec4(.16,.13,.10,min(tw/(tw+200.),.93)); return vec4(0.,0.,0.,1.); }
   return vec4(lit(ro+rd*t,rd,id,t),min(t/(t+200.),.93));
 }
-#if NPAL>0
-#define PALS for(int i=0;i<NPAL;i++) gPal[i]=land(uPal[i].xy);
-#else
-#define PALS
-#endif
 #ifdef MIRROR
 void main(){
-  gMan=land(uMan.xy); PALS for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec3 rd=ray(vec2(gl_FragCoord.x/uK,uS.y-gl_FragCoord.y/uK)), ro=vec3(0.,CAM,0.); float tw=water(ro,rd), id;
+  gMan=land(uMan.xy); for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec3 rd=ray(vec2(gl_FragCoord.x/uK,uS.y-gl_FragCoord.y/uK)), ro=vec3(0.,CAM,0.); float tw=water(ro,rd), id;
   if(tw>1500.){ gl_FragColor=vec4(0.); return; }
   trace(ro,rd,6.,tw,id); if(id>-.5){ gl_FragColor=vec4(0.); return; }
   vec3 q=ro+rd*tw; rd.y=-rd.y; float t=trace(q,rd,.3,700.,id);
@@ -234,7 +216,7 @@ void main(){
 }
 #else
 void main(){
-  gMan=land(uMan.xy); PALS for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec4 a=vec4(0.); float w=0.;
+  gMan=land(uMan.xy); for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec4 a=vec4(0.); float w=0.;
   for(int i=0;i<4;i++){ vec2 o=i==0?vec2(.375,.125):i==1?vec2(-.125,.375):i==2?vec2(-.375,-.125):vec2(.125,-.375); vec2 fc=gl_FragCoord.xy+o;
     vec4 c=shade(vec2(fc.x/uK,uS.y-fc.y/uK)); float k=step(c.a,.96); a.rgb+=c.rgb*k; a.a+=c.a; w+=k; }
   gl_FragColor=vec4(sqrt(a.rgb/max(w,1.)/3.),a.a*.25);
@@ -449,7 +431,7 @@ function startHub(canvas, cfg){
   canvas.width=Math.round(W*K); canvas.height=Math.round(H*K);
   const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const mk=(fs,vs)=>{ const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,vs||VS],[gl.FRAGMENT_SHADER,fs]]){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)||'shader'); gl.attachShader(p,o);} if(vs) ['aP','aQ','aC'].forEach((n,i)=>gl.bindAttribLocation(p,i+1,n)); else gl.bindAttribLocation(p,0,'a'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('link'); const c={}; return {p,u:(n)=>n in c?c[n]:(c[n]=gl.getUniformLocation(p,n))}; };
-  const nsub=Math.max(3,cfg.nsub||3), DEF='#define NSUB '+nsub+'\n#define NPAL '+Math.min(6,cfg.npal||0)+'\n', land=mk(DEF+HUB_LAND), mir=mk(DEF+'#define MIRROR\n'+HUB_LAND), air=mk(HUB_AIR), copy=mk(HUB_COPY), shaft=mk(HUB_SHAFT), bake=mk(HUB_BAKE), soft=mk(HUB_SOFT), wires=mk(HUB_LINES[1],HUB_LINES[0]), depth=mk(HUB_NEAR);
+  const nsub=Math.max(3,cfg.nsub||3), DEF='#define NSUB '+nsub+'\n', land=mk(DEF+HUB_LAND), mir=mk(DEF+'#define MIRROR\n'+HUB_LAND), air=mk(HUB_AIR), copy=mk(HUB_COPY), shaft=mk(HUB_SHAFT), bake=mk(HUB_BAKE), soft=mk(HUB_SOFT), wires=mk(HUB_LINES[1],HUB_LINES[0]), depth=mk(HUB_NEAR);
   const quad=gl.createBuffer(), wbuf=gl.createBuffer(); let wv=new Float32Array(12*6*512);
   gl.bindBuffer(gl.ARRAY_BUFFER,quad); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   let s=20491; const rnd=()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; };
@@ -481,8 +463,8 @@ function startHub(canvas, cfg){
   /* the land is drawn in small tiles so no single frame gets a big job; the top is empty sky, done in one go */
   const tiles=[[0,.62,1,.38]]; for(let y=0;y<62;y++) for(let x=0;x<4;x++) tiles.push([x/4,y/100,.25,.01]);
   const clamp01=(v)=>Math.max(0,Math.min(1,v)), ss=(a,b,v)=>{ v=clamp01((v-a)/(b-a)); return v*v*(3-2*v); };
-  const derive=(s)=>({ robe:s.robe||0, pals:s.pals||[], world:s.world||0, mons:s.mons||{ s:[0,0,0], l:[0,0,0] }, subs:s.subs||[], third:s.third, life:s.life, rise:s.rise.map(clamp01), lit:s.rise.map((v)=>ss(.18,.72,v)) });
-  const setLand=(o,k)=>{ common(o,k); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb,m.stone||0,m.light||0); } else { a.push(0,300,0,0); b.push(0,0,0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform4fv(o.u('uSubR[0]'),b); gl.uniform3fv(o.u('uMonS'),job.mons.s); gl.uniform3fv(o.u('uMonL'),job.mons.l); } gl.uniform1f(o.u('uRobe'),job.robe); if(cfg.npal){ const S=.523, a=[]; for(let i=0;i<Math.min(6,cfg.npal);i++){ const p=job.pals[i], at=Party.SPOTS[i]; a.push(man[0]+at[0]*S,man[1]-1+at[1]*S*.5,p===undefined?0:Party.TALL[p]*S*(job.pals.indexOf(p)<i?.72:1),p||0); } gl.uniform4fv(o.u('uPal[0]'),a); } gl.uniform1f(o.u('uLife'),job.life); gl.uniform1f(o.u('uWorld'),job.world); gl.uniform3fv(o.u('uSand'),SANDS[job.world%SANDS.length]); };
+  const derive=(s)=>({ robe:s.robe||0, world:s.world||0, mons:s.mons||{ s:[0,0,0], l:[0,0,0] }, subs:s.subs||[], third:s.third, life:s.life, rise:s.rise.map(clamp01), lit:s.rise.map((v)=>ss(.18,.72,v)) });
+  const setLand=(o,k)=>{ common(o,k); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb,m.stone||0,m.light||0); } else { a.push(0,300,0,0); b.push(0,0,0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform4fv(o.u('uSubR[0]'),b); gl.uniform3fv(o.u('uMonS'),job.mons.s); gl.uniform3fv(o.u('uMonL'),job.mons.l); } gl.uniform1f(o.u('uRobe'),job.robe); gl.uniform1f(o.u('uLife'),job.life); gl.uniform1f(o.u('uWorld'),job.world); gl.uniform3fv(o.u('uSand'),SANDS[job.world%SANDS.length]); };
   const pass=(o,fb,w,h)=>{ setLand(o,w/W); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.viewport(0,0,w,h); const q=tiles[strip], x0=Math.floor(w*q[0]), x1=Math.ceil(w*(q[0]+q[2])), y0=Math.floor(h*q[1]), y1=Math.ceil(h*(q[1]+q[3])); gl.enable(gl.SCISSOR_TEST); gl.scissor(x0,y0,x1-x0,y1-y0); gl.drawArrays(gl.TRIANGLES,0,3); gl.disable(gl.SCISSOR_TEST); };
   const drawStrip=()=>{ pass(land,back.fg,canvas.width,canvas.height); pass(mir,back.fm,w2,h2); strip++; if(strip>=tiles.length){ const t=front; front=back; back=t; now0=job; job=null; glows(); gl.useProgram(depth.p); gl.uniform1i(depth.u('uG'),front.u); gl.uniform2f(depth.u('uR'),canvas.width,canvas.height); gl.bindFramebuffer(gl.FRAMEBUFFER,df); gl.viewport(0,0,canvas.width,canvas.height); gl.drawArrays(gl.TRIANGLES,0,3); } };
   const st={px:0,py:0,tx:0,ty:0,h:[0,0,0],th:[0,0,0],f:[0,1,2].map((i)=>i===cfg.focus?1:0),to:cfg.focus==null?-1:cfg.focus,v:cfg.focus>=0?1:0,ring:null,pulse:[0,0,0]};
@@ -557,7 +539,7 @@ function startHub(canvas, cfg){
   want=derive(cfg.state); setGoals(cfg.state.goals,true); haze=hazeTo=cfg.state.haze||0; if(cfg.state.values) cfg.values=cfg.state.values;
   raf=requestAnimationFrame(tick);
   let key='';
-  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([s.robe,s.pals,s.world,c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs,s.mons]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } { const b=s.builds||[], swap=builds.slice(0,goals).some((k,i)=>i<b.length&&b[i]!==k); builds=b; if(s.goals!==goals||swap) setGoals(s.goals,!shown||swap); } hazeTo=s.haze||0; gift=s.gifts||[0,0]; if(s.values) cfg.values=s.values; },
+  return { set:(s)=>{ const c2=(v)=>Math.round(v*100)/100, k=JSON.stringify([s.robe,s.world,c2(s.life),s.rise.map(c2),s.third.map(c2),s.subs,s.mons]); if(k!==key){ key=k; want=derive(s); } if(s.goals>goals&&shown){ spark=1; sparkAt=s.goals-1; } { const b=s.builds||[], swap=builds.slice(0,goals).some((k,i)=>i<b.length&&b[i]!==k); builds=b; if(s.goals!==goals||swap) setGoals(s.goals,!shown||swap); } hazeTo=s.haze||0; gift=s.gifts||[0,0]; if(s.values) cfg.values=s.values; },
     focus:(i)=>{ st.to=i; }, hit:(i)=>{ st.pulse[i]=1; act=performance.now()+1200; }, hold:(ms)=>{ hold=performance.now()+ms; }, anchor:(i)=>gls[i]?[gls[i][0],gls[i][1]+st.v*cfg.tilt]:[W/2,H],
     busy:()=>!!(job||want), point:(x,y)=>{ if(!still){ st.tx=x; st.ty=y; act=performance.now()+1500; } }, hover:(i,on)=>{ if(st.th[i]!==(on?1:0)){ if(on) hovAt=performance.now(); st.th[i]=on?1:0; act=performance.now()+1500; } }, pause:()=>{ dead=true; cancelAnimationFrame(raf); }, stop:()=>{ dead=true; cancelAnimationFrame(raf); if(io) io.disconnect(); const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
 }
@@ -612,7 +594,7 @@ function startStars(cfg){
 }
 
 window.World = (() => {
-  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, worst=0, nsub=3, npal=0, still=false, failed='', onLayout=()=>{};
+  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, worst=0, nsub=3, still=false, failed='', onLayout=()=>{};
   const el=(i)=>document.getElementById(i);
   function layout(){
     const W=Math.max(320,window.innerWidth), H=Math.max(320,window.innerHeight), wide=W>=760&&W/H>.95;
@@ -651,7 +633,7 @@ window.World = (() => {
     const cv=mk('opacity:0;transition:opacity 1.2s ease'); let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
     try { stars=startStars(Object.assign({},L.stars,{ habits, still, fx })); } catch(e){ stars=null; } label();
     try {
-      hub=startHub(cv,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, nsub, npal, values:state.values, state:full(state),
+      hub=startHub(cv,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, nsub, values:state.values, state:full(state),
         onReady:()=>{ document.body.classList.add('worldready'); setTimeout(clear,old?1300:0); },
         onQ:(v)=>{ try{ sessionStorage.setItem('omt-q3',v.all); }catch(e){} }, onFps:(v,w)=>{ fps=v; worst=w; } }));
       if(!hub) clear(); if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.';
@@ -675,9 +657,9 @@ window.World = (() => {
   q={ all:1 }; try { localStorage.removeItem('omt-q2'); const v=Number(sessionStorage.getItem('omt-q3')); if(v>=.3&&v<=1) q.all=v; } catch(e){}
   return {
     layout:()=>L||(L=layout()), problem:()=>failed, running:()=>!!hub, quality:()=>q, fps:()=>fps, worst:()=>worst,
-    boot(o){ still=!!o.still; focus=o.focus; state=o.state; habits=o.habits; names=o.names; nsub=Math.max(3,(state.subs||[]).length); npal=(state.pals||[]).length; onLayout=o.onLayout; start(); },
+    boot(o){ still=!!o.still; focus=o.focus; state=o.state; habits=o.habits; names=o.names; nsub=Math.max(3,(state.subs||[]).length); onLayout=o.onLayout; start(); },
     update(s,hs,nm){ state=s; const hk=JSON.stringify(hs); if(stars&&hk!==JSON.stringify(habits)) stars.set(hs); habits=hs; names=nm; label();
-      const n=(s.subs||[]).length; const m=Math.min(6,(s.pals||[]).length); if(n>nsub||m>npal){ if(n>nsub) nsub=n+2; npal=Math.max(npal,m); start(); } else if(hub) hub.set(full(s)); },
+      const n=(s.subs||[]).length; if(n>nsub){ nsub=n+2; start(); } else if(hub) hub.set(full(s)); },
     focus(i){ if(i===focus) return; focus=i; if(hub) hub.focus(i); },
     still(v){ if(v!==still){ still=v; start(); } },
     hover(i,on){ if(hub) hub.hover(i,on); },

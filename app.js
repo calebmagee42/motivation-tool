@@ -293,29 +293,26 @@ function totals() {
   return { pts, lvl: Math.floor(pts / PER_LEVEL) + 1, cats, roots };
 }
 // ---- Aurora Nova: the land begins again, and one part of the world is better for good ----
-// Two change the sky, the rest go with the traveler. A robe's number and an animal's number are the ones party.js draws.
+// Two change the sky, the rest are worn by the traveler. A robe's number is the one robe.js draws.
 const GIFTS = [
   ['aurora', 'Aurora', 'Curtains of green and violet light move across the sky.'],
   ['moons', 'A Second Moon', 'A small moon circles the great one.'],
   ['robe:1', 'Ivory Robe', 'Ivory'], ['robe:2', 'Midnight Robe', 'Midnight'], ['robe:3', 'Crimson Robe', 'Crimson'],
-  ['pal:0', 'Fox', 'Fox'], ['pal:3', 'Lion', 'Lion'], ['pal:2', 'Stag', 'Stag'], ['pal:1', 'Wolf', 'Wolf'],
 ];
 const GIFT_ART = ['<path d="M3 30C9 12 13 26 20 12S32 22 45 5v9C33 30 28 20 22 24S10 28 3 36z"/>', '<circle cx="21" cy="21" r="12"/><circle class="lt" cx="39" cy="10" r="4.5"/>'];
 const giftArt = i => `<svg class="bicon" viewBox="0 0 48 38" style="--c:#FFE7B0;color:#E8A86A" aria-hidden="true">${GIFT_ART[i]}</svg>`;
-const ofSky = k => !k.includes(':');
-// who is on the road: the newest robe, and every companion so far
-function party(extra) {
-  const all = [...novas().map(n => n.gift), ...(extra ? [extra] : [])].map(k => String(k).split(':')), num = w => all.filter(x => x[0] === w).map(x => +x[1]);
-  return { robe: num('robe').pop() || 0, pals: num('pal') };
-}
-// a small portrait of each robe and animal, drawn by the same code that draws them on the road
+// the robe being worn: the newest one
+const robeOf = k => String(k).startsWith('robe:') ? +k.slice(5) : 0;
+const ofSky = k => !robeOf(k);
+const robeOn = extra => [...novas().map(n => n.gift), ...(extra ? [extra] : [])].map(robeOf).filter(Boolean).pop() || 0;
+// a small portrait of each robe, drawn by the same code that draws it on the road
 const portraits = {};
 function portrait(k) {
   if (k in portraits) return portraits[k];
-  const [w, n] = k.split(':'), robe = w === 'robe', c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 232; c.height = 232; x.scale(2, 2);
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 232; c.height = 232; x.scale(2, 2);
   const g = x.createLinearGradient(0, 0, 0, 116); g.addColorStop(0, '#8A3A1A'); g.addColorStop(0.55, '#E8924A'); g.addColorStop(0.57, '#B9632E'); g.addColorStop(1, '#7A3414'); x.fillStyle = g; x.fillRect(0, 0, 116, 116);
-  const h = robe ? 300 : [430, 340, 232, 320][+n], un = 1.15 * h / 14, foot = 104, l = Math.hypot(.24, .11, .6);
-  const ok = Party.draw(x, { W: 116, H: h, K: 2, hz: (foot - 5.2 * un) / h, at: [robe ? 0.15 : -Party.SPOTS[0][0] - 0.1, 0, 14], sun: [.24 / l, .11 / l, .6 / l], day: .8, life: .2, t: 1.2, step: 1, walk: 0, sit: 0, robe: robe ? +n : -1, pals: robe ? [] : [+n] });
+  const h = 300, un = 1.15 * h / 14, foot = 104, l = Math.hypot(.24, .11, .6);
+  const ok = Robe.draw(x, { W: 116, H: h, K: 2, hz: (foot - 5.2 * un) / h, at: [0.15, 0, 14], sun: [.24 / l, .11 / l, .6 / l], day: .8, life: .2, t: 1.2, step: 1, walk: 0, sit: 0, robe: robeOf(k) });
   return portraits[k] = ok ? c.toDataURL('image/jpeg', 0.9) : '';
 }
 const novas = () => (db.novas || []).filter(n => !n.del).sort((a, b) => a.made < b.made ? -1 : 1);
@@ -326,16 +323,15 @@ let peek = null;                                      // a gift being previewed 
 function novaSheet(s) {
   const t = totals(), ready = novaPart(t) >= 1, have = giftCounts(), n = novas().length + 1, g = s.gift;
   const act = k => `data-a="${ready ? 'giftpick' : 'peek'}" data-id="${k}" ${ready ? `aria-pressed="${g === k}"` : ''}`;
-  const tiles = w => `<div class="tiles ${w}s">${GIFTS.map(([k, l, d], i) => !k.startsWith(w + ':') ? '' : `<button type="button" class="tile${ready && g === k ? ' on' : ''}" ${act(k)} aria-label="${ready ? '' : 'Preview: '}${l}">${portrait(k) ? `<img src="${portrait(k)}" alt="">` : ''}<span>${d}${have[i] ? ' ✓' : ''}</span></button>`).join('')}</div>`;
+  const tiles = `<div class="tiles">${GIFTS.map(([k, l, d], i) => !robeOf(k) ? '' : `<button type="button" class="tile${ready && g === k ? ' on' : ''}" ${act(k)} aria-label="${ready ? '' : 'Preview: '}${l}">${portrait(k) ? `<img src="${portrait(k)}" alt="">` : ''}<span>${d}${have[i] ? ' ✓' : ''}</span></button>`).join('')}</div>`;
   $('sheetInner').innerHTML = `<div class="sheethead"><div><div class="lab">${ready ? 'THE NEW DAWN IS HERE' : `${Math.floor(novaPart(t) * 100)}% OF THE WAY`}</div><h2 id="sheetTitle">${novaName()}${n > 1 ? ' ' + roman(n) : ''}</h2></div><button type="button" class="x" data-a="close" aria-label="Close">×</button></div>
     <p class="novatext">The sand takes the land back, in new colors and new shapes. Your monuments sink, ready to rise again, and the city becomes ruins on the horizon. In return, one gift is yours for good.</p>
     <p class="novatext"><b>You keep everything you've earned:</b> your level, habits, streaks, goals, stars and chronicle.</p>
     <p class="lab">${ready ? 'CHOOSE ONE GIFT' : 'THE GIFTS'}</p><div class="gifts">${GIFTS.slice(0, 2).map(([k, l, d], i) => `<button type="button" class="gift${ready && g === k ? ' on' : ''}" ${act(k)}>${giftArt(i)}<span class="t"><b>${l}${have[i] ? ` · ${roman(have[i] + 1)}` : ''}</b><small>${have[i] ? 'You have this. Choosing it again makes it stronger.' : d}</small></span>${ready ? '' : '<span class="tag">Preview</span>'}</button>`).join('')}</div>
-    <p class="lab">A NEW ROBE</p><p class="hint">Finer cloth with a sewn edge, worn on every road.</p>${tiles('robe')}
-    <p class="lab">A COMPANION</p><p class="hint">${party().pals.length ? 'Another one joins you. Choose the same kind again and a young one follows.' : 'It walks beside you on every journey and stands with you under the sky.'}</p>${tiles('pal')}
+    <p class="lab">A NEW ROBE</p><p class="hint">Finer cloth with a sewn edge, worn on every road.</p>${tiles}
     ${ready ? `<div class="btns end"><button type="button" class="btn" data-a="peek" data-id="${g || GIFTS[0][0]}" ${g ? '' : 'disabled'}>Preview</button><button type="button" class="btn solid" data-a="nova" ${g ? '' : 'disabled'}>Let It Begin</button></div>` : '<p class="empty-line">A preview changes nothing and saves nothing.</p>'}`;
 }
-// sky gifts are shown on the sky; a robe or a companion is shown up close, on the Long Walk
+// sky gifts are shown on the sky; a robe is shown up close, on the Long Walk
 let peeking = false;
 function startPeek(k) {
   peek = { gift: k }; peeking = true; closeSheet();
@@ -510,7 +506,7 @@ const GLOWS = [[.62, 1.7, 1.95], [2.6, 1.15, .42], [2.6, 2, 1.15]];
 const seedOf = id => { let n = 3; for (const c of id) n = (n * 33 + c.charCodeAt(0)) % 997; return n / 100; };
 function goalTrail(g, t) {
   const r = rootsOf(g.cat)[0] || 0;
-  return { ...party(peek && peek.gift), key: g.id, p: goalPart(g), kind: goalKind(g), surprise: hidden(g), done: reached(g), sun: daylight(g), life: worldState(t).third[r], haze: reached(g) ? 0 : haze().amount, glow: GLOWS[r], seed: seedOf(g.id),
+  return { robe: robeOn(peek && peek.gift), key: g.id, p: goalPart(g), kind: goalKind(g), surprise: hidden(g), done: reached(g), sun: daylight(g), life: worldState(t).third[r], haze: reached(g) ? 0 : haze().amount, glow: GLOWS[r], seed: seedOf(g.id),
     world: novas().length, camps: goalCamps(g).map(m => ({ f: +m.f.toFixed(4), done: !!m.done })), still: isStill() };
 }
 // the Long Walk ends where all three monuments stand free: the new dawn
@@ -519,7 +515,7 @@ const novaPart = t => novaParts(t).reduce((a, b) => a + b, 0) / 3;
 const novaName = () => ui.latin ? 'Aurora Nova' : 'New Dawn';
 function lifeTrail(t) {
   const p = novaPart(t), c = clarity().pct;
-  return { ...party(peek && peek.gift), key: 'life', p, kind: 9, surprise: false, done: p >= 1, sun: c === null ? 0.8 : 0.25 + 0.75 * c / 100, life: worldState(t).life, haze: haze().amount, glow: [2.7, 1.75, .9], seed: 4.2 + novas().length * 1.3, world: novas().length, camps: [.25, .5, .75].map(f => ({ f, done: p >= f })), still: isStill() };
+  return { robe: robeOn(peek && peek.gift), key: 'life', p, kind: 9, surprise: false, done: p >= 1, sun: c === null ? 0.8 : 0.25 + 0.75 * c / 100, life: worldState(t).life, haze: haze().amount, glow: [2.7, 1.75, .9], seed: 4.2 + novas().length * 1.3, world: novas().length, camps: [.25, .5, .75].map(f => ({ f, done: p >= f })), still: isStill() };
 }
 // ---- the chronicle: real moments, worked out from what you've done ----
 function chronicle() {
@@ -569,7 +565,7 @@ function worldState(t) {
   });
   return { life: Math.pow(x, 0.8), third: part.map(p => Math.pow(p, 0.8)), rise, subs, mons: { s: t.roots.map(stoneOf), l: t.roots.map(lampOf) }, goals: got,
     builds: liveGoals().filter(reached).sort((a, b) => a.doneAt < b.doneAt ? -1 : a.doneAt > b.doneAt ? 1 : 0).map(g => goalKind(g) + (sky || ruins.has(g.id) ? 100 : 0)),   // 100 and up: ruins from before the last dawn
-    gifts, ...party(), world: novas().length + (sky ? 1 : 0),
+    gifts, robe: robeOn(), world: novas().length + (sky ? 1 : 0),
     haze: hz.amount,
     values: [tl.n ? tl.done / tl.n : 0, Math.min(0.97, Math.max(0.08, moon)), (0.55 + 0.4 * (cl === null ? 0.4 : cl / 100)) * (1 - 0.6 * hz.amount)] };
 }
