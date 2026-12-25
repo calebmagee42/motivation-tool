@@ -255,6 +255,8 @@ body[data-view=home] .stars{opacity:var(--stars,1);transition:opacity 1.2s ease 
 
 /* ---------- home: the sun, moon and star are the menu ---------- */
 #home{will-change:opacity;contain:layout style;position:fixed;inset:0;z-index:2;opacity:0;visibility:hidden;transition:opacity .55s ease,visibility 0s linear .55s;color:#FFEBD6;text-shadow:0 0 12px rgba(36,12,6,.95),0 1px 3px rgba(36,12,6,.8)}
+#home,#home *,#world{touch-action:pan-y pinch-zoom}
+#home{-webkit-user-select:none;user-select:none}
 body[data-view=home] #home{opacity:1;visibility:visible;transition:opacity .8s ease .85s,visibility 0s}
 .lvl{position:absolute;left:0;right:0;top:calc(58px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;text-align:center;pointer-events:none}
 .lvl>span{font:500 15px var(--cond);letter-spacing:.32em;padding-left:.32em;color:#FFDCBC}
