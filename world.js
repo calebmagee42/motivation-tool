@@ -33,11 +33,11 @@ uniform float uRobe;
 
 uniform vec4 uRing, uPil, uSpi, uMan;
 uniform vec3 uL, uRise, uLit, uSand; uniform float uWorld; uniform vec4 uLake; uniform float uLife;
-float gMan=0.;
 #ifndef NSUB
 #define NSUB 9
 #endif
-uniform vec4 uSub[NSUB]; uniform vec4 uSubR[NSUB]; uniform vec3 uMonS, uMonL; uniform vec3 uThird; float gSub[NSUB];
+uniform vec4 uSub[NSUB]; uniform vec4 uSubR[NSUB]; uniform vec3 uMonS, uMonL; uniform vec3 uThird;
+uniform float gMan, gSub[NSUB];   /* how high the sand is under the traveler and under each minor building (worked out in ground(), below) */
 /* each category owns a third of the view: its own growth decides how green that third is */
 float localLife(vec2 p){ float a=p.x/max(p.y,20.)*1.15*uS.y/uS.x+(ns(p*.05+17.)-.5)*.16+(ns(p*.016+4.)-.5)*.12; vec3 d=(vec3(a)-vec3(-.333,0.,.333))/.20; vec3 w=exp(-d*d)+.01; w/=w.x+w.y+w.z; return mix(uLife,dot(w,uThird),.62); }
 #define WL mix(-6.,.45,smoothstep(.12,.42,uLife))
@@ -119,10 +119,13 @@ vec2 objs(vec3 p){
       r=mn(r,vec2(bx(q-vec3(0.,h*.63,0.),vec3(w*.13,h*.31,w*.5))*.86,6.));
       r=mn(r,vec2(length(q-vec3(0.,h*1.,0.))-h*.013,6.));
     } }
-  if(p.y<30.) for(int i=0;i<NSUB;i++){ vec4 b=uSub[i]; float h=abs(b.z); if(h<.2) continue; vec3 q=p-vec3(b.x,gSub[i]-.3,b.y); float bd=length(q-vec3(0.,h*.5,0.))-h*.82; if(bd>1.5){ r=mn(r,vec2(bd,1.)); continue; }
-    float up=fract(b.w), k=floor(b.w); q.y+=h*.62*(1.-up); q.xy=rot(.12*(1.-up)*(b.x>0.?1.:-1.))*q.xy; q.xz=rot(k<.5?.12:.5+b.x)*q.xz;
-    vec2 m=minor(q/h,k,up>.42); m.y=m.y>13.5?5000.+2.*float(i)+(q.x<0.?0.:1.):1000.+float(i);   /* which building this is, so it can have its own stone and light */
-    r=mn(r,vec2(m.x*h*.9,m.y)); }
+  /* the minor buildings. The loop only finds the closest one, and that one is drawn once after it: Windows writes every pass
+     of a loop out in full, so drawing them inside it takes minutes to prepare */
+  if(p.y<30.){ vec4 b=vec4(0.); float g=0., n=0., b1=1e5, b2=1e5; for(int i=0;i<NSUB;i++){ vec4 c=uSub[i]; float h=abs(c.z), bd=length(p-vec3(c.x,gSub[i]-.3+h*.5,c.y))-h*.82+step(h,.2)*1e5; bool near=bd<b1; b2=min(b2,max(b1,bd)); b1=min(b1,bd); b=near?c:b; g=near?gSub[i]:g; n=near?float(i):n; }
+    if(b1>1.5) r=mn(r,vec2(b1,1.)); else { float h=abs(b.z), up=fract(b.w), k=floor(b.w); vec3 q=p-vec3(b.x,g-.3,b.y);
+      q.y+=h*.62*(1.-up); q.xy=rot(.12*(1.-up)*(b.x>0.?1.:-1.))*q.xy; q.xz=rot(k<.5?.12:.5+b.x)*q.xz;
+      vec2 m=minor(q/h,k,up>.42); m.y=m.y>13.5?5000.+2.*n+(q.x<0.?0.:1.):1000.+n;   /* which building this is, so it can have its own stone and light */
+      r=mn(r,vec2(m.x*h*.9,m.y)); r=mn(r,vec2(max(b2>1.5?b2:.3,(b2-b1)*.5),1.)); } }   /* never step past the point where another becomes the closest */
   { float gy=gMan; vec3 q=p-vec3(uMan.x,gy,uMan.y-1.);
     float bd=length(q-vec3(0.,1.,0.))-1.6;
     if(bd>1.) r=mn(r,vec2(bd,7.)); else {
@@ -146,34 +149,41 @@ vec2 trees(vec3 p, float g){
   d+=(ns(q.xy*1.3+c)+ns(q.zy*1.5+c.yx)-1.)*S*.085;
   vec2 r=mn(vec2(d,8.),vec2(tr,9.)); r.x*=.8; return r.x<wall?r:vec2(wall,8.);
 }
-vec2 map(vec3 p){ vec2 o=objs(p); float g=land(p.xz); o=mn(o,vec2((p.y-g)*.62,0.));
+float gHere=0.;   // the sand's height at the last point measured
+vec2 map(vec3 p){ vec2 o=objs(p); float g=land(p.xz); gHere=g; o=mn(o,vec2((p.y-g)*.62,0.));
   if(uLife>.2&&p.z<530.&&p.z>60.) if(p.y<g+24.) o=mn(o,trees(p,g)); else o.x=min(o.x,max(1.,p.y-g-22.));
   return o; }
 float water(vec3 ro, vec3 rd){ return rd.y<0.&&uLife>.13? (WL-ro.y)/rd.y : 1e6; }
-float shadow(vec3 o, vec3 d){
-  float s=1.,t=.6;
-  for(int i=0;i<70;i++){ vec3 p=o+d*t; float h=map(p).x; s=min(s,14.*h/t); t+=clamp(h,.25,14.); if(s<.004||t>520.||p.y>130.) break; }
-  return clamp(s,0.,1.);
-}
-float trace(vec3 ro, vec3 rd, float t, float tm, out float id){
-  id=0.; for(int i=0;i<320;i++){ vec3 q=ro+rd*t; vec2 h=map(q); if(h.x<.00035*t+.002){ id=h.y; break; } t+=h.x; if(t>tm||(q.y>140.&&rd.y>0.)){ id=-1.; break; } }
+vec3 corner(float c){ return c<.5?vec3(1.,-1.,-1.):c<1.5?vec3(-1.,-1.,1.):c<2.5?vec3(-1.,1.,-1.):vec3(1.); }
+/* Windows prepares every copy of map() separately, and with eleven of them that took minutes. So there are only two: one loop here for
+   finding what a ray hits and which way that surface faces, and one in lit() for its shadow and the soft shade in corners */
+float trace(vec3 ro, vec3 rd, float t, float tm, out float id, out vec3 n){
+  float e=0., c=-1.; vec3 acc=vec3(0.); id=0.; n=vec3(0.,1.,0.);
+  for(int i=0;i<325;i++){ bool go=c<-.5; vec3 k=id<.5?vec3(c>.5&&c<1.5?2.:0.,0.,c>1.5?2.:0.):corner(c); vec2 h=map(ro+rd*t+(go?vec3(0.):k*e));
+    if(go){ bool hit=h.x<.00035*t+.002; if(hit) id=h.y; else t+=h.x;
+      if(hit||i>318){ c=0.; e=max(.02,.0011*t); } else if(t>tm||(ro.y+rd.y*(t-h.x)>140.&&rd.y>0.)){ id=-1.; break; } }
+    else { acc+=id<.5?(c<.5?vec3(gHere):c<1.5?vec3(-gHere,0.,0.):vec3(0.,0.,-gHere)):k*h.x; c+=1.; if(c>(id<.5?2.5:3.5)) break; } }
+  if(id>-.5) n=normalize(id<.5?vec3(acc.x,e*2.,acc.z):acc);
   return t; }
-vec3 lit(vec3 q, vec3 rd, float id, float t){
+vec3 lit(vec3 q, vec3 rd, float id, float t, vec3 n){
   float sk=id<1.5?uMonS.x:id<2.5?uMonS.y:uMonS.z;
   if(id>4999.){ float n=floor((id-5000.)*.5+.01), sd=id-5000.-2.*n; vec4 b=vec4(0.); for(int i=0;i<NSUB;i++) if(abs(float(i)-n)<.5) b=uSubR[i]; return b.w>.5?lamp(b.w):own(sd<.5?b.x:b.y); }
   if(id>999.){ for(int i=0;i<NSUB;i++) if(abs(float(i)-id+1000.)<.5) sk=uSubR[i].z; id=1.; }
-  float e=max(.02,.0011*t); vec3 n; float veg=0.;
-  if(id<.5){ float h0=land(q.xz); n=normalize(vec3(h0-land(q.xz+vec2(e*2.,0.)),e*2.,h0-land(q.xz+vec2(0.,e*2.))));
+  float e=max(.02,.0011*t), veg=0.;
+  if(id<.5){
     float ld=length((q.xz-uLake.xy)/uLake.zw); float nv=ns(q.xz*.045+70.)*.6+ns(q.xz*.16+8.)*.4;
     float ll=localLife(q.xz); veg=smoothstep(0.,.22,ll*1.75-.42-nv*.62-.16*max(0.,ld-1.)*(1.-ll))*smoothstep(WL+.10,WL+.7,q.y)*smoothstep(.55,.8,n.y);
     float nr=(1.-smoothstep(25.,150.,t));
     vec2 rp=q.xz+vec2(ns(q.xz*.35)*1.5,ns(q.xz*.22+9.)*2.2);
     float rip=cos(rp.y*4.6+rp.x*1.7+ns(q.xz*.12)*5.); rip=rip*.5+.5*rip*abs(rip);
     n=normalize(n+vec3(.05,0.,.115)*rip*nr*(1.-veg)*(.25+.75*smoothstep(.30,.62,ns(q.xz*.06+21.)))+vec3(ns(q.xz*9.)-.5,0.,ns(q.xz*9.+30.)-.5)*mix(.16*nr,.75*(1.-smoothstep(60.,260.,t)),veg));
-  } else { vec2 k=vec2(1.,-1.); n=normalize(k.xyy*map(q+k.xyy*e).x+k.yyx*map(q+k.yyx*e).x+k.yxy*map(q+k.yxy*e).x+k.xxx*map(q+k.xxx*e).x); }
+  }
   float nl=max(dot(n,uL),0.); if(veg>.01||id>7.5) nl=mix(nl,max(0.,dot(n,uL)*.6+.4),id>7.5?.8:veg*.6);
-  float sh=nl>0.? shadow(q+n*max(.08,e*2.)+uL*(id>7.5?1.2:0.),uL):0.;
-  float ao=0., w=1.; for(int i=1;i<6;i++){ float d=float(i)*(id<.5?1.1:1.3)+e; ao+=w*max(0.,d-map(q+n*d).x)/d; w*=.62; } ao=clamp(1.-ao*.42,0.,1.);
+  float sh=0., ao=0., w=1., st=.6, s=1., c=0.; bool sun=nl>0.; vec3 so=n*max(.08,e*2.)+uL*(id>7.5?1.2:0.);
+  for(int i=0;i<75;i++){ float d=(c+1.)*(id<.5?1.1:1.3)+e; vec3 o=sun?so+uL*st:n*d; float m=map(q+o).x; c+=1.;
+    if(sun){ s=min(s,14.*m/st); st+=clamp(m,.25,14.); if(s<.004||st>520.||q.y+o.y>130.||c>69.5){ sh=clamp(s,0.,1.); sun=false; c=0.; } }
+    else { ao+=w*max(0.,d-m)/d; w*=.62; if(c>4.5) break; } }
+  ao=clamp(1.-ao*.42,0.,1.);
   vec3 alb=uSand;
   if(id<.5){ alb*=.86+.28*ns(q.xz*.09); alb=mix(alb,vec3(.42,.25,.15),smoothstep(WL+.9,WL,q.y)*step(.13,uLife)*.8);
     float pt=ns(q.xz*.09+33.); vec3 gr=mix(vec3(.22,.46,.09),vec3(.60,.62,.14),pt)*(.72+.6*ns(q.xz*2.3)); float fl=step(.80,ns(q.xz*4.6+50.))*(1.-smoothstep(60.,170.,t))*smoothstep(.36,.62,ns(q.xz*.13+91.))*smoothstep(.6,.9,uLife); gr=mix(gr,ns(q.xz*.31+7.)>.5?vec3(1.3,.50,.52):vec3(1.35,1.05,.55),fl*.85); alb=mix(alb,gr,veg); }
@@ -200,23 +210,23 @@ vec3 lit(vec3 q, vec3 rd, float id, float t){
 }
 vec3 ray(vec2 p){ return normalize(vec3((p.x-uS.x*.5)/uS.y,(uHz*uS.y-p.y)/uS.y,F)); }
 vec4 shade(vec2 p){
-  vec3 rd=ray(p), ro=vec3(0.,CAM,0.); float id=-1., t=1e6, tw=water(ro,rd);
-  if(rd.y<.34) t=trace(ro,rd,6.,min(1500.,tw),id);
+  vec3 rd=ray(p), ro=vec3(0.,CAM,0.); float id=-1., t=1e6, tw=water(ro,rd); vec3 n=vec3(0.,1.,0.);
+  if(rd.y<.34) t=trace(ro,rd,6.,min(1500.,tw),id,n);
   if(id<-.5){ if(tw<1500.) return vec4(.16,.13,.10,min(tw/(tw+200.),.93)); return vec4(0.,0.,0.,1.); }
-  return vec4(lit(ro+rd*t,rd,id,t),min(t/(t+200.),.93));
+  return vec4(lit(ro+rd*t,rd,id,t,n),min(t/(t+200.),.93));
 }
 #ifdef MIRROR
 void main(){
-  gMan=land(uMan.xy); for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec3 rd=ray(vec2(gl_FragCoord.x/uK,uS.y-gl_FragCoord.y/uK)), ro=vec3(0.,CAM,0.); float tw=water(ro,rd), id;
+  vec3 rd=ray(vec2(gl_FragCoord.x/uK,uS.y-gl_FragCoord.y/uK)), ro=vec3(0.,CAM,0.); float tw=water(ro,rd), id;
   if(tw>1500.){ gl_FragColor=vec4(0.); return; }
-  trace(ro,rd,6.,tw,id); if(id>-.5){ gl_FragColor=vec4(0.); return; }
-  vec3 q=ro+rd*tw; rd.y=-rd.y; float t=trace(q,rd,.3,700.,id);
-  if(id<-.5){ gl_FragColor=vec4(.42,.36,.30,1.); return; }
-  gl_FragColor=vec4(sqrt(lit(q+rd*t,rd,id,tw+t)/3.),.5);
+  /* first out to the water: anything in front of it hides it. Then back up from there: what the water reflects */
+  vec3 q=ro, n; float t=0., seen=1.; for(int k=0;k<2;k++){ t=trace(q,rd,k==0?6.:.3,k==0?tw:700.,id,n); if(k==0){ if(id>-.5){ seen=0.; break; } q=ro+rd*tw; rd.y=-rd.y; } }
+  if(seen<.5) gl_FragColor=vec4(0.); else if(id<-.5) gl_FragColor=vec4(.42,.36,.30,1.);
+  else gl_FragColor=vec4(sqrt(lit(q+rd*t,rd,id,tw+t,n)/3.),.5);
 }
 #else
 void main(){
-  gMan=land(uMan.xy); for(int i=0;i<NSUB;i++) gSub[i]=land(uSub[i].xy); vec4 a=vec4(0.); float w=0.;
+  vec4 a=vec4(0.); float w=0.;
   for(int i=0;i<4;i++){ vec2 o=i==0?vec2(.375,.125):i==1?vec2(-.125,.375):i==2?vec2(-.375,-.125):vec2(.125,-.375); vec2 fc=gl_FragCoord.xy+o;
     vec4 c=shade(vec2(fc.x/uK,uS.y-fc.y/uK)); float k=step(c.a,.96); a.rgb+=c.rgb*k; a.a+=c.a; w+=k; }
   gl_FragColor=vec4(sqrt(a.rgb/max(w,1.)/3.),a.a*.25);
@@ -423,15 +433,26 @@ void main(){ float a=c.a*uA, e=.6/uPx;
 
 /* the sand of each new world; the first is the one everyone starts in */
 const SANDS=[[.74,.40,.20],[.76,.37,.35],[.88,.72,.53],[.30,.21,.21],[.47,.53,.40]];
-function startHub(canvas, cfg){
+/* Getting the drawing programs ready can take several seconds on Windows. This only asks for it, so the page stays usable meanwhile.
+   ready() says when they are done, and startHub takes over from there. The browser remembers the result, so later visits are quick */
+function buildHub(canvas, nsub){
   const gl=canvas.getContext('webgl',{antialias:false,alpha:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl) return null;
+  const ext=gl.getExtension('KHR_parallel_shader_compile'), VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}', all=[];
+  const mk=(fs,vs)=>{ const p=gl.createProgram(), sh=[[gl.VERTEX_SHADER,vs||VS],[gl.FRAGMENT_SHADER,fs]].map(([t,s])=>{ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); gl.attachShader(p,o); return o; });
+    if(vs) ['aP','aQ','aC'].forEach((n,i)=>gl.bindAttribLocation(p,i+1,n)); else gl.bindAttribLocation(p,0,'a'); gl.linkProgram(p); all.push([p,sh]); const c={}; return {p,u:(n)=>n in c?c[n]:(c[n]=gl.getUniformLocation(p,n))}; };
+  const DEF='#define NSUB '+nsub+'\n', progs={ land:mk(DEF+HUB_LAND), mir:mk(DEF+'#define MIRROR\n'+HUB_LAND), air:mk(HUB_AIR), copy:mk(HUB_COPY), shaft:mk(HUB_SHAFT), bake:mk(HUB_BAKE), soft:mk(HUB_SOFT), wires:mk(HUB_LINES[1],HUB_LINES[0]), depth:mk(HUB_NEAR) };
+  gl.flush();
+  return { canvas, gl, nsub, progs,
+    ready:()=>!ext||gl.isContextLost()||all.every(([p])=>gl.getProgramParameter(p,ext.COMPLETION_STATUS_KHR)),
+    check:()=>{ if(gl.isContextLost()) throw new Error('the graphics card stopped answering'); for(const [p,sh] of all) if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(sh.map((o)=>gl.getShaderInfoLog(o)).join('')||gl.getProgramInfoLog(p)||'link'); },
+    drop:()=>{ const x=gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); } };
+}
+function startHub(built, cfg){
+  const { canvas, gl, nsub }=built, { land, mir, air, copy, shaft, bake, soft, wires, depth }=built.progs; built.check();
   const W=cfg.w,H=cfg.h,LW=cfg.lw||W,F=1.15,CAM=9;   // LW: the land's own width. On a phone it is wider than the screen, and a swipe moves along it
   const K=Math.min(window.devicePixelRatio||1,cfg.maxK||1.25);
   canvas.width=Math.round(W*K); canvas.height=Math.round(H*K);
-  const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-  const mk=(fs,vs)=>{ const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,vs||VS],[gl.FRAGMENT_SHADER,fs]]){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)||'shader'); gl.attachShader(p,o);} if(vs) ['aP','aQ','aC'].forEach((n,i)=>gl.bindAttribLocation(p,i+1,n)); else gl.bindAttribLocation(p,0,'a'); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('link'); const c={}; return {p,u:(n)=>n in c?c[n]:(c[n]=gl.getUniformLocation(p,n))}; };
-  const nsub=Math.max(3,cfg.nsub||3), DEF='#define NSUB '+nsub+'\n', land=mk(DEF+HUB_LAND), mir=mk(DEF+'#define MIRROR\n'+HUB_LAND), air=mk(HUB_AIR), copy=mk(HUB_COPY), shaft=mk(HUB_SHAFT), bake=mk(HUB_BAKE), soft=mk(HUB_SOFT), wires=mk(HUB_LINES[1],HUB_LINES[0]), depth=mk(HUB_NEAR);
   const quad=gl.createBuffer(), wbuf=gl.createBuffer(); let wv=new Float32Array(12*6*512);
   gl.bindBuffer(gl.ARRAY_BUFFER,quad); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   let s=20491; const rnd=()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; };
@@ -457,6 +478,17 @@ function startHub(canvas, cfg){
   const man=[wx(cfg.man.x,cfg.man.z),cfg.man.z,cfg.man.y,cfg.man.crest];
   const Lr=cfg.light, ll=Math.hypot(...Lr), L=Lr.map(v=>v/ll);
   const lake=[wx(cfg.lake.x,cfg.lake.z),cfg.lake.z,cfg.lake.rx,cfg.lake.rz];
+  /* the same sand as land() in HUB_LAND, for the few places something stands on: keep the two alike */
+  const cl=(v)=>Math.max(0,Math.min(1,v)), sst=(a,b,v)=>{ v=cl((v-a)/(b-a)); return v*v*(3-2*v); }, mix=(a,b,k)=>a+(b-a)*k;
+  const ns=(x,y)=>{ const i=Math.floor(x), j=Math.floor(y), at=(a,b)=>nd[(((b&255)<<8)+(a&255))*4]/255; let f=x-i, g=y-j; f=f*f*(3-2*f); g=g*g*(3-2*g); return mix(mix(at(i,j),at(i+1,j),f),mix(at(i,j+1),at(i+1,j+1),f),g); };
+  const ground=(x,z,job)=>{ const qx=x+ns(x*.017,z*.017)*26+job.world*61, qz=z+ns(x*.013+40,z*.013+40)*34+job.world*143, s=qz*.021+qx*.006, f=s-Math.floor(s);
+    let t=f<.72?f/.72:(1-f)/.28; t=t*t*(3-2*t)*.5+t*.5; let h=t*(2+3.4*ns(x*.009+11,z*.009+11))+(ns(x*.05,z*.05)-.5)*.7; h*=sst(52,120,z); h+=sst(420,1000,z)*(ns(x*.0032+3,z*.0032+3)*34+ns(x*.011,z*.011)*7)+1.5;
+    const flat=(m,r)=>sst(r*.5,r*1.6,Math.hypot(x-m[0],(z-m[1])*.8)), fl=Math.min(flat(ring,ring[2]*1.1),flat(pil,pil[2]*.62),flat(spi,spi[2]*.38));
+    const nn=.55+.9*ns(x*.06+5,z*.06+5), heap=(m,i,k,dx,sz,r)=>(1-job.rise[i])*m[2]*k*Math.exp(-Math.pow(Math.hypot(x-m[0]-dx,(z-m[1])*sz)/(m[2]*r),2))*nn;
+    h=mix(1.5,h,fl)+heap(ring,0,.20,0,1.3,1.25)+heap(pil,1,.10,pil[2]*.12,1,.36)+heap(spi,2,.10,-spi[2]*.08,1,.28);
+    const gs=sst(.12,.62,job.life), ld=Math.hypot((x-lake[0])/(lake[2]*(.35+.65*gs)),(z-lake[1])/(lake[3]*(.35+.65*gs)))+(ns(x*.035+60,z*.035+60)-.5)*.55+(ns(x*.11+13,z*.11+13)-.5)*.16; h-=gs*8*(1-sst(.45,1.12,ld));
+    const d=z-(man[1]+7*Math.sin(x*.045+1)+3*Math.sin(x*.11)), w=d<0?mix(1-sst(0,1,-d/34),Math.max(0,1+d/34),.55):mix(1-sst(0,1,d/15),Math.max(0,1-d/15),.7);
+    const dx=(x-man[0])/ring[3]; return h+w*man[3]*(1+.10*Math.sin(dx*2+.6)-mix(.42*(1-sst(1.5,2.6,dx)),1.05,gs)*sst(.25,1.1,dx)+.30*(1-sst(-1.5,-.5,dx))); };
   const common=(o,k,w)=>{ gl.useProgram(o.p); gl.uniform1i(o.u('uN'),0); gl.uniform1i(o.u('uV'),7); gl.uniform2f(o.u('uS'),w||W,H); gl.uniform1f(o.u('uK'),k); gl.uniform1f(o.u('uHz'),cfg.hz); };
   /* everything the scene shows comes from this state */
   let hovAt=0, want=null, job=null, now0=null, strip=0, hold=0, act=0;
@@ -464,7 +496,7 @@ function startHub(canvas, cfg){
   const tiles=[[0,.62,1,.38]], TX=Math.round(4*LW/W); for(let y=0;y<62;y++) for(let x=0;x<TX;x++) tiles.push([x/TX,y/100,1/TX,.01]);
   const clamp01=(v)=>Math.max(0,Math.min(1,v)), ss=(a,b,v)=>{ v=clamp01((v-a)/(b-a)); return v*v*(3-2*v); };
   const derive=(s)=>({ robe:s.robe||0, world:s.world||0, mons:s.mons||{ s:[0,0,0], l:[0,0,0] }, subs:s.subs||[], third:s.third, life:s.life, rise:s.rise.map(clamp01), lit:s.rise.map((v)=>ss(.18,.72,v)) });
-  const setLand=(o,k)=>{ common(o,k,LW); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb,m.stone||0,m.light||0); } else { a.push(0,300,0,0); b.push(0,0,0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform4fv(o.u('uSubR[0]'),b); gl.uniform3fv(o.u('uMonS'),job.mons.s); gl.uniform3fv(o.u('uMonL'),job.mons.l); } gl.uniform1f(o.u('uRobe'),job.robe); gl.uniform1f(o.u('uLife'),job.life); gl.uniform1f(o.u('uWorld'),job.world); gl.uniform3fv(o.u('uSand'),SANDS[job.world%SANDS.length]); };
+  const setLand=(o,k)=>{ common(o,k,LW); gl.uniform4fv(o.u('uRing'),ring); gl.uniform4fv(o.u('uPil'),pil); gl.uniform4fv(o.u('uSpi'),spi); gl.uniform4fv(o.u('uMan'),man); gl.uniform4fv(o.u('uLake'),lake); gl.uniform3fv(o.u('uL'),L); gl.uniform3fv(o.u('uRise'),job.rise); gl.uniform3fv(o.u('uLit'),job.lit); gl.uniform3fv(o.u('uThird'),job.third); if(!job.gr) job.gr=[ground(man[0],man[1],job),Array.from({length:nsub},(_,i)=>{ const m=job.subs[i]; return m?ground(wx(m.x,m.z),m.z,job):0; })]; gl.uniform1f(o.u('gMan'),job.gr[0]); gl.uniform1fv(o.u('gSub[0]'),job.gr[1]); { const a=[], b=[]; for(let i=0;i<nsub;i++){ const m=job.subs[i]; if(m){ a.push(wx(m.x,m.z),m.z,wh(m.px,m.z),m.type+Math.min(.98,.12+.86*m.rise)); b.push(m.ra,m.rb,m.stone||0,m.light||0); } else { a.push(0,300,0,0); b.push(0,0,0,0); } } gl.uniform4fv(o.u('uSub[0]'),a); gl.uniform4fv(o.u('uSubR[0]'),b); gl.uniform3fv(o.u('uMonS'),job.mons.s); gl.uniform3fv(o.u('uMonL'),job.mons.l); } gl.uniform1f(o.u('uRobe'),job.robe); gl.uniform1f(o.u('uLife'),job.life); gl.uniform1f(o.u('uWorld'),job.world); gl.uniform3fv(o.u('uSand'),SANDS[job.world%SANDS.length]); };
   const pass=(o,fb,w,h)=>{ setLand(o,w/LW); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.viewport(0,0,w,h); const q=tiles[strip], x0=Math.floor(w*q[0]), x1=Math.ceil(w*(q[0]+q[2])), y0=Math.floor(h*q[1]), y1=Math.ceil(h*(q[1]+q[3])); gl.enable(gl.SCISSOR_TEST); gl.scissor(x0,y0,x1-x0,y1-y0); gl.drawArrays(gl.TRIANGLES,0,3); gl.disable(gl.SCISSOR_TEST); };
   const drawStrip=()=>{ pass(land,back.fg,LX,LY); pass(mir,back.fm,w2,h2); strip++; if(strip>=tiles.length){ const t=front; front=back; back=t; now0=job; job=null; glows(); gl.useProgram(depth.p); gl.uniform1i(depth.u('uG'),front.u); gl.uniform2f(depth.u('uR'),LX,LY); gl.bindFramebuffer(gl.FRAMEBUFFER,df); gl.viewport(0,0,LX,LY); gl.drawArrays(gl.TRIANGLES,0,3); } };
   const st={px:0,py:0,tx:0,ty:0,h:[0,0,0],th:[0,0,0],f:[0,1,2].map((i)=>i===cfg.focus?1:0),to:cfg.focus==null?-1:cfg.focus,v:cfg.focus>=0?1:0,ring:null,pulse:[0,0,0],pan:0,pt:0,pv:0,drag:false};
@@ -601,7 +633,7 @@ function startStars(cfg){
 }
 
 window.World = (() => {
-  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, worst=0, nsub=3, pan=.5, still=false, failed='', onLayout=()=>{};
+  let hub=null, stars=null, L=null, state=null, habits=[], names=['MIND','BODY','SPIRIT'], focus=-1, q=null, fps=0, worst=0, nsub=8, next=null, pan=.5, still=false, failed='', onLayout=()=>{};
   const el=(i)=>document.getElementById(i);
   function layout(){
     const W=Math.max(320,window.innerWidth), H=Math.max(320,window.innerHeight), wide=W>=760&&W/H>.95;
@@ -633,22 +665,32 @@ window.World = (() => {
   function label(){ const box=el('world'); if(!box||!L) return; let d=box.querySelector('.stars'); if(!d){ d=document.createElement('div'); d.className='stars'; box.appendChild(d); } const z=L.stars.zones, n=stars?stars.counts():[0,0,0];
     const html=L.stars.labels?n.map((v,i)=>v?`<span style="left:${z[i][0]}px;top:${z[i][1]+z[i][3]*1.12+10}px">${names[i].replace(/[<&]/g,'')}, ${v} ${v===1?'HABIT':'HABITS'}</span>`:'').join(''):''; if(d.dataset.t!==html){ d.dataset.t=html; d.innerHTML=html; } }   // never re-added: that would skip its fade
   const full=(s)=>Object.assign({},s,{ subs:place(s.subs) });
+  /* room for this many minor buildings. In steps of eight, so that adding one rarely means getting everything ready again */
+  const room=(n)=>Math.max(1,Math.ceil(n/8))*8;
+  /* asks for a new sky. What is on screen stays, still or moving, until the new one can take over */
   function start(){
-    const old=hub; if(old){ pan=old.pan(); old.pause(); } hub=null; if(stars){ stars.stop(); stars=null; }
     L=layout(); const box=el('world'); if(!box||!state) return;
+    if(next&&next.nsub===nsub) return;   // already on its way: it takes its size from L when it starts
+    if(next) next.drop(); next=null; failed='';
+    try { next=buildHub(document.createElement('canvas'),nsub); } catch(e){ stuck(e); return; }
+    if(!next){ if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.'; label(); return; }
+    const b=next, wait=()=>{ if(next!==b) return; if(!b.ready()){ setTimeout(wait,60); return; } next=null; L=layout(); swap(b); onLayout(); }; setTimeout(wait,0);
+  }
+  const stuck=(e)=>{ failed='The 3D sky couldn’t start here: '+String(e&&e.message||e).slice(0,140); };
+  function swap(built){
+    const old=hub, box=el('world'); if(old){ pan=old.pan(); old.pause(); } hub=null; if(stars){ stars.stop(); stars=null; }
     /* the last picture stays up, stretched to fit, until the new one is ready */
     const prev=[...box.querySelectorAll('canvas')]; prev.forEach((c)=>{ if(!old) c.remove(); else { c.style.width=L.w+'px'; c.style.height=L.h+'px'; } });
     const clear=()=>{ prev.forEach((c)=>c.remove()); if(old) old.stop(); };
-    const mk=(z)=>{ const c=document.createElement('canvas'); c.style.cssText='position:absolute;left:0;top:0;width:'+L.w+'px;height:'+L.h+'px;'+z; box.appendChild(c); return c; };
-    const cv=mk('opacity:0;transition:opacity 1.2s ease'); let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
+    const cv=built.canvas; cv.style.cssText='position:absolute;left:0;top:0;width:'+L.w+'px;height:'+L.h+'px;opacity:0;transition:opacity 1.2s ease'; box.appendChild(cv);
+    let fx=el('fx'); if(!fx){ fx=document.createElement('canvas'); fx.id='fx'; fx.setAttribute('aria-hidden','true'); document.body.appendChild(fx); } fx.style.width=L.w+'px'; fx.style.height=L.h+'px'; fx.style.display='none';
     try { stars=startStars(Object.assign({},L.stars,{ habits, still, fx })); } catch(e){ stars=null; } label();
     try {
-      hub=startHub(cv,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, nsub, pan, glide:!old&&!swiped(), values:state.values, state:full(state),
+      hub=startHub(built,Object.assign({},L,{ q, still, focus, sky:stars, holes:L.stars.holes, pan, glide:!old&&!swiped(), values:state.values, state:full(state),
         onReady:()=>{ document.body.classList.add('worldready'); setTimeout(clear,old?1300:0); },
         onQ:(v)=>{ try{ sessionStorage.setItem('omt-q3',v.all); }catch(e){} }, onFps:(v,w)=>{ fps=v; worst=w; } }));
-      if(!hub) clear(); if(!hub) failed='This browser has 3D graphics turned off, so the sky is a still picture here.';
       cv.addEventListener('webglcontextlost',(e)=>{ e.preventDefault(); });
-    } catch(e){ hub=null; failed='The 3D sky couldn’t start here: '+String(e.message||e).slice(0,140); }
+    } catch(e){ hub=null; clear(); cv.remove(); built.drop(); stuck(e); }
   }
   /* Windows often settle a moment after launch (toolbars, bookmarks bar, a phone's status bar), sometimes without saying so.
      So the size is watched directly and re-checked in the first seconds. Only a phone's address bar sliding away is ignored. */
@@ -675,13 +717,13 @@ window.World = (() => {
   window.addEventListener('pointerup',letGo); window.addEventListener('pointercancel',letGo);
   window.addEventListener('click',(e)=>{ if(performance.now()-cut<350&&e.detail){ cut=0; e.preventDefault(); e.stopPropagation(); } },true);   // the end of a swipe is not a tap
   window.addEventListener('keydown',(e)=>{ if(open()&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&/^Arrow(Left|Right)$/.test(e.key)&&!document.querySelector('.sheet:not([hidden])')) hub.step(e.key==='ArrowLeft'?-1:1); });
-  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&state&&!hub&&!failed) start(); });
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&state&&!hub&&!next&&!failed) start(); });
   q={ all:1 }; try { localStorage.removeItem('omt-q2'); const v=Number(sessionStorage.getItem('omt-q3')); if(v>=.3&&v<=1) q.all=v; } catch(e){}
   return {
     layout:()=>L||(L=layout()), problem:()=>failed, running:()=>!!hub, quality:()=>q, fps:()=>fps, worst:()=>worst,
-    boot(o){ still=!!o.still; focus=o.focus; state=o.state; habits=o.habits; names=o.names; nsub=Math.max(3,(state.subs||[]).length); onLayout=o.onLayout; start(); },
+    boot(o){ still=!!o.still; focus=o.focus; state=o.state; habits=o.habits; names=o.names; nsub=room((state.subs||[]).length); onLayout=o.onLayout; start(); },
     update(s,hs,nm){ state=s; const hk=JSON.stringify(hs); if(stars&&hk!==JSON.stringify(habits)) stars.set(hs); habits=hs; names=nm; label();
-      const n=(s.subs||[]).length; if(n>nsub){ nsub=n+2; start(); } else if(hub) hub.set(full(s)); },
+      const n=(s.subs||[]).length; if(hub) hub.set(full(s)); if(n>nsub){ nsub=room(n); start(); } },
     focus(i){ if(i===focus) return; focus=i; if(hub) hub.focus(i); },
     still(v){ if(v!==still){ still=v; start(); } },
     hover(i,on){ if(hub) hub.hover(i,on); },

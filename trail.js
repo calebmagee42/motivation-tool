@@ -16,13 +16,16 @@ float land(vec2 p){
 /* the gate at the end of the Long Walk, with the new dawn held between its pillars */
 vec2 gate(vec3 q){ float w=mix(.10,.055,clamp(q.y,0.,1.)); float d=bx(vec3(abs(q.x)-.40-.05*q.y,q.y-.55,q.z),vec3(w,.56,w*1.2))*.9;
   d=min(d,bx(q-vec3(0.,.02,0.),vec3(.62,.035,.26))); d=min(d,to(q-vec3(0.,.50,0.),.30,.018)); return mn(vec2(d,1.),vec2(cy((q-vec3(0.,.50,0.)).xzy,.235,.012),14.)); }
+float gHere=0.;
 vec2 map(vec3 p){
-  vec2 r=vec2((p.y-land(p.xz))*.6,0.);
+  gHere=land(p.xz); vec2 r=vec2((p.y-gHere)*.6,0.);
   if(uKind>-.5){ vec3 q=p-vec3(way(uD),-.3,uD); float bd=length(q-vec3(0.,uSize*.5,0.))-uSize*.85; if(bd>2.) r=mn(r,vec2(bd,1.)); else { q.xz=rot(uKind>8.5?.1:.45)*q.xz; vec2 m=uKind>8.5?gate(q/uSize):minor(q/uSize,uKind,true); r=mn(r,vec2(m.x*uSize*.85,m.y>13.?14.:1.)); } }
-  for(int i=0;i<6;i++){ vec4 c=uCamp[i]; if(c.x<1.) continue; vec3 q=p-vec3(way(c.x)+4.6+c.x*.015,land(vec2(way(c.x)+4.6+c.x*.015,c.x)),c.x); float bd=length(q)-4.5; if(bd>1.){ r=mn(r,vec2(bd,2.)); continue; }
-    vec3 t=q; t.xz=rot(.5)*t.xz; r=mn(r,vec2(max(abs(t.x)*.82+t.y*.57-1.25,abs(t.z)-1.5)*.9,2.)); r=mn(r,vec2(cy(q-vec3(-2.1,1.2,0.),.06,1.25),3.)); r=mn(r,vec2(length(q-vec3(-2.1,2.6,0.))-.26,c.y>.5?15.:3.)); }
+  /* the camps: the loop only finds the closest one, and that one is drawn once after it (see the note at trace() in world.js) */
+  { vec2 a=vec2(0.,1e4), f=vec2(0.); float b1=1e5, b2=1e5; for(int i=0;i<6;i++){ vec4 c=uCamp[i]; vec2 w=vec2(way(c.x)+4.6+c.x*.015,c.x); float d=length(p.xz-w)+step(c.x,1.)*1e4; bool near=d<b1; b2=min(b2,max(b1,d)); b1=min(b1,d); a=near?w:a; f=near?c.xy:f; }
+    if(b1<5e3){ vec3 q=p-vec3(a.x,land(a),a.y); float bd=length(q)-4.5; if(bd>1.) r=mn(r,vec2(bd,2.)); else {
+      vec3 t=q; t.xz=rot(.5)*t.xz; r=mn(r,vec2(max(abs(t.x)*.82+t.y*.57-1.25,abs(t.z)-1.5)*.9,2.)); r=mn(r,vec2(cy(q-vec3(-2.1,1.2,0.),.06,1.25),3.)); r=mn(r,vec2(length(q-vec3(-2.1,2.6,0.))-.26,f.y>.5?15.:3.)); }
+      r=mn(r,vec2(max(max(b2-4.5,.3),(b2-b1)*.5),2.)); } }
   return r; }
-float shadow(vec3 o, vec3 d){ float s=1.,t=.5; for(int i=0;i<44;i++){ float h=map(o+d*t).x; s=min(s,12.*h/t); t+=clamp(h,.3,16.); if(s<.01||t>320.) break; } return clamp(s,0.,1.); }
 vec3 dusk(vec3 c){ return mix(c*vec3(.62,.36,.40),c,smoothstep(0.,.75,uDay)); }
 vec3 sky(vec3 rd){ float y=clamp(1.-rd.y/.42,0.,1.);
   vec3 c=mix(vec3(.17,.07,.07),vec3(.42,.17,.08),smoothstep(0.,.5,y)); c=mix(c,vec3(.80,.38,.15),smoothstep(.45,.85,y)); c=mix(c,vec3(1.,.62,.30),smoothstep(.8,1.,y));
@@ -30,14 +33,17 @@ vec3 sky(vec3 rd){ float y=clamp(1.-rd.y/.42,0.,1.);
   float a=acos(clamp(dot(rd,uSun),-1.,1.)); c+=vec3(1.,.58,.26)*(exp(-a*7.)*.55+exp(-a*2.4)*.22); c=mix(c,vec3(1.6,1.25,.85),smoothstep(.058,.052,a));
   float cl=smoothstep(.5,.78,fbm(vec2(rd.x*5.+uSeed,rd.y*24.)))*smoothstep(.02,.12,rd.y); return mix(c,dusk(vec3(.95,.52,.28)),cl*.35); }
 vec3 shade(vec2 px){
-  vec3 rd=normalize(vec3((px.x-uS.x*.5)/uS.y,(uHz*uS.y-px.y)/uS.y,F)), ro=vec3(0.,CAM,0.), bg=sky(rd); float t=4., id=-1.;
-  if(rd.y<.6) for(int i=0;i<230;i++){ vec3 q=ro+rd*t; vec2 h=map(q); if(h.x<.0006*t+.003){ id=h.y; break; } t+=h.x; if(t>1500.||(q.y>90.&&rd.y>0.)) break; }
+  vec3 rd=normalize(vec3((px.x-uS.x*.5)/uS.y,(uHz*uS.y-px.y)/uS.y,F)), ro=vec3(0.,CAM,0.), bg=sky(rd), n=vec3(0.,1.,0.), acc=vec3(0.); float t=4., id=-1., e=0., c=-1.;
+  /* the way in, then which way the surface faces, from one copy of map() */
+  if(rd.y<.6) for(int i=0;i<234;i++){ bool go=c<-.5; if(go&&i>229) break; vec3 k=id<.5?vec3(c>.5&&c<1.5?2.:0.,0.,c>1.5?2.:0.):c<.5?vec3(1.,-1.,-1.):c<1.5?vec3(-1.,-1.,1.):c<2.5?vec3(-1.,1.,-1.):vec3(1.); vec3 q=ro+rd*t; vec2 h=map(q+(go?vec3(0.):k*e));
+    if(go){ if(h.x<.0006*t+.003){ id=h.y; if(id>13.) break; c=0.; e=max(.02,.0012*t); } else { t+=h.x; if(t>1500.||(q.y>90.&&rd.y>0.)) break; } }
+    else { acc+=id<.5?(c<.5?vec3(gHere):c<1.5?vec3(-gHere,0.,0.):vec3(0.,0.,-gHere)):k*h.x; c+=1.; if(c>(id<.5?2.5:3.5)) break; } }
   vec3 col=bg;
   if(id>13.) col=id>14.5?vec3(2.6,1.7,.8):uGlow*1.25;
-  else if(id>-.5){ vec3 q=ro+rd*t, n; float e=max(.02,.0012*t);
-    if(id<.5){ float h0=land(q.xz); n=normalize(vec3(h0-land(q.xz+vec2(e*2.,0.)),e*2.,h0-land(q.xz+vec2(0.,e*2.)))); vec2 rp=vec2(q.x,q.z+uOff); rp+=vec2(ns(rp*.35)*1.5,ns(rp*.22+9.)*2.2); float rip=cos(rp.y*4.2+rp.x*1.5+ns(rp*.12)*5.); n=normalize(n+vec3(.05,0.,.13)*rip*(1.-smoothstep(20.,110.,t))); }
-    else { vec2 k=vec2(1.,-1.); n=normalize(k.xyy*map(q+k.xyy*e).x+k.yyx*map(q+k.yyx*e).x+k.yxy*map(q+k.yxy*e).x+k.xxx*map(q+k.xxx*e).x); }
-    vec3 L=normalize(vec3(uSun.x,uSun.y*.9+.16,uSun.z)); float nl=max(dot(n,L),0.), sh=nl>0.?shadow(q+n*max(.08,e*2.),L):0., ao=clamp(.45+map(q+n*2.).x*.4,0.,1.);
+  else if(id>-.5){ vec3 q=ro+rd*t; n=normalize(id<.5?vec3(acc.x,e*2.,acc.z):acc);
+    if(id<.5){ vec2 rp=vec2(q.x,q.z+uOff); rp+=vec2(ns(rp*.35)*1.5,ns(rp*.22+9.)*2.2); float rip=cos(rp.y*4.2+rp.x*1.5+ns(rp*.12)*5.); n=normalize(n+vec3(.05,0.,.13)*rip*(1.-smoothstep(20.,110.,t))); }
+    vec3 L=normalize(vec3(uSun.x,uSun.y*.9+.16,uSun.z)); float nl=max(dot(n,L),0.), sh=0., ao=0., s=1., st=.5; bool sun=nl>0.;
+    for(int i=0;i<46;i++){ float m=map(q+(sun?n*max(.08,e*2.)+L*st:n*2.)).x; if(!sun){ ao=clamp(.45+m*.4,0.,1.); break; } s=min(s,12.*m/st); st+=clamp(m,.3,16.); if(s<.01||st>320.||i>42){ sh=clamp(s,0.,1.); sun=false; } }
     vec3 a=uSand*(.86+.28*ns((q.xz+vec2(0.,uOff))*.09));
     if(id<.5){ float dx=abs(q.x-way(q.z)); vec2 w=vec2(q.x,q.z+uOff); float veg=smoothstep(.0,.25,uLife*1.5-.35-ns(w*.05+70.)*.7-.3*smoothstep(3.5,1.5,dx)); a=mix(a,mix(vec3(.22,.44,.09),vec3(.58,.60,.14),ns(w*.09+33.))*(.7+.6*ns(w*2.3)),veg*.9);
       float tr=smoothstep(1.25+t*.004,.5,dx)*smoothstep(uD-4.,uD-26.,q.z); a=mix(a,uSand*1.35+.06,tr*.55); a*=1.-.35*tr*smoothstep(.55,.7,ns(vec2(q.x*2.6,(q.z+uOff)*1.5)))*(1.-smoothstep(25.,60.,t)); }
@@ -62,20 +68,25 @@ window.Trail = (() => {
   const way=(z,D,seed)=>{ const u=clamp((z-14)/(D-14)); return lerp(-4,.18*D,u)+Math.min(20,D*.06)*Math.sin(u*9+seed)*u*(1-u)*4; };
   const scr=(x,y,z)=>[W/2+x/z*F*H, HZ*H+(CAM-y)/z*F*H];
 
+  /* true: ready. false: no 3D here. null: still getting ready, which can take several seconds on Windows, so nothing waits for it */
+  let linking=null;
   function setup(){
     if(gl||dead) return !!gl;
     try {
-      glc=document.createElement('canvas'); gl=glc.getContext('webgl',{ antialias:false, alpha:false, preserveDrawingBuffer:true }); if(!gl) throw 0;
-      prog=gl.createProgram();
-      for(const [t,s] of [[gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'],[gl.FRAGMENT_SHADER,TRAIL_FS]]){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)||'shader'); gl.attachShader(prog,o); }
-      gl.bindAttribLocation(prog,0,'a'); gl.linkProgram(prog); if(!gl.getProgramParameter(prog,gl.LINK_STATUS)) throw new Error('link'); gl.useProgram(prog);
+      if(!linking){
+        glc=document.createElement('canvas'); const g=glc.getContext('webgl',{ antialias:false, alpha:false, preserveDrawingBuffer:true }); if(!g) throw 0;
+        prog=g.createProgram(); const sh=[[g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'],[g.FRAGMENT_SHADER,TRAIL_FS]].map(([t,s])=>{ const o=g.createShader(t); g.shaderSource(o,s); g.compileShader(o); g.attachShader(prog,o); return o; });
+        g.bindAttribLocation(prog,0,'a'); g.linkProgram(prog); g.flush(); linking={ g, sh, ext:g.getExtension('KHR_parallel_shader_compile') };
+      }
+      const { g, sh, ext }=linking; if(g.isContextLost()) throw new Error('the graphics card stopped answering'); if(ext&&!g.getProgramParameter(prog,ext.COMPLETION_STATUS_KHR)) return null;
+      linking=null; if(!g.getProgramParameter(prog,g.LINK_STATUS)) throw new Error(sh.map((o)=>g.getShaderInfoLog(o)).join('')||'link'); gl=g; gl.useProgram(prog);
       gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
       let s=20491; const nd=new Uint8Array(256*256*4); for(let i=0;i<nd.length;i++){ s=(s*1664525+1013904223)>>>0; nd[i]=Math.floor(s/4294967296*256); }
       const pk=new Uint8Array(nd.length), at=(a,b)=>nd[(((b&255)<<8)+(a&255))*4]; for(let y=0;y<256;y++) for(let x=0;x<256;x++){ const o=(y*256+x)*4; pk[o]=at(x,y); pk[o+1]=at(x+1,y); pk[o+2]=at(x,y+1); pk[o+3]=at(x+1,y+1); }
       [nd,pk].forEach((d,i)=>{ gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,d); for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,f,gl.NEAREST); });
       U={}; glc.addEventListener('webglcontextlost',(e)=>{ e.preventDefault(); gl=null; job=null; baked=''; });
       return true;
-    } catch(e){ gl=null; dead=true; if(e) console.warn('Journeys: no 3D here,',e.message||e); return false; }
+    } catch(e){ gl=null; linking=null; dead=true; if(e) console.warn('Journeys: no 3D here,',e.message||e); return false; }
   }
   const u=(n)=>n in U?U[n]:(U[n]=gl.getUniformLocation(prog,n));
 
@@ -85,10 +96,12 @@ window.Trail = (() => {
     const camps=c.camps.map((m)=>({ z:AT+6+LEN*(m.f-c.p), lit:m.done })).filter((m)=>m.z>11&&m.z<D-24).sort((a,b)=>a.z-b.z).slice(0,6);
     return { c, D, sun:[.24/l,el/l,.6/l], camps, x:way(AT,D,c.seed), dx:way(D,D,c.seed), size:c.kind===9?33:27 };
   }
+  let soon=0;
   function begin(){
     const key=JSON.stringify([W,H,K,cfg.key,Math.round(cfg.p*400),cfg.surprise&&!cfg.done?-1:cfg.kind,Math.round(cfg.sun*20),Math.round(cfg.life*20),cfg.camps,cfg.done,cfg.glow,cfg.world]);
     if(key===baked) return; baked=key; job=null; const P=plan();
-    if(!setup()){ flat(P); return; }
+    const ok=setup(); if(ok===null){ baked=''; clearTimeout(soon); soon=setTimeout(()=>{ if(cfg&&box&&box.isConnected){ begin(); wake(); } },80); return; }
+    if(!ok){ flat(P); return; }
     glc.width=Math.round(W*K); glc.height=Math.round(H*K); job={ P, row:0 };
     gl.useProgram(prog); gl.uniform1i(u('uN'),0); gl.uniform1i(u('uV'),1); gl.uniform2f(u('uS'),W,H); gl.uniform1f(u('uK'),K); gl.uniform1f(u('uHz'),HZ);
     gl.uniform1f(u('uD'),P.D); gl.uniform1f(u('uKind'),cfg.surprise&&!cfg.done?-1:cfg.kind); gl.uniform1f(u('uSize'),P.size); gl.uniform1f(u('uOff'),LEN*cfg.p); gl.uniform1f(u('uSeed'),cfg.seed); gl.uniform1f(u('uLife'),cfg.life); gl.uniform1f(u('uDay'),cfg.sun); gl.uniform1f(u('uDone'),cfg.done?1:0);
